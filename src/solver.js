@@ -1,15 +1,14 @@
 // All dimensions are integer tenths of a millimetre inside the solver.
 const u = n => Math.round(n * 10);
 const mm = n => n / 10;
-export const EXAMPLE = { diameter: 325, thickness: 8, cone: 500, stock: 12000, rows: [{ length: 6100, quantity: 8 }, { length: 4200, quantity: 6 }, { length: 3000, quantity: 6 }] };
+export const EXAMPLE = { diameter: 325, cone: 500, stock: 12000, rows: [{ length: 6100, quantity: 8 }, { length: 4200, quantity: 6 }, { length: 3000, quantity: 6 }] };
 export const pairSaving = c => Math.max(0, c.cone - 100);
 export function validate(c) {
   const errors = [];
-  for (const [key, name, min, max] of [['diameter','Диаметр',1,3000],['thickness','Толщина',0.1,200],['cone','Длина конуса',100,100000],['stock','Длина трубы',1,100000]]) {
+  for (const [key, name, min, max] of [['diameter','Диаметр',1,3000],['cone','Длина конуса',100,100000],['stock','Длина трубы',1,100000]]) {
     const v = c[key];
     if (!Number.isFinite(v) || v < min || v > max || Math.abs(v * 10 - Math.round(v * 10)) > 1e-6) errors.push(`${name}: от ${min} до ${max} мм, не более одного знака после запятой.`);
   }
-  if (c.thickness * 2 >= c.diameter) errors.push('Толщина стенки должна быть меньше половины диаметра.');
   if (!Array.isArray(c.rows) || !c.rows.length || c.rows.length > 50) errors.push('Добавь от 1 до 50 позиций заказа.');
   let count = 0;
   for (const [i, r] of (Array.isArray(c.rows) ? c.rows : []).entries()) {
