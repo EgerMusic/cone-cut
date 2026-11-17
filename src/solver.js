@@ -55,12 +55,94 @@ function solve(c, paired, options) {
   const total=items.reduce((s,x)=>s+x.length+gap,0);
   const discount=paired ? Math.floor(items.length/2)*Math.max(0,delta) : 0;
   let lower=Math.max(1,Math.ceil((total-discount)/capacity));
+  // Pairing can be postponed until a pipe's members are known: its occupied
+  // length is sum(lengths) - floor(member count / 2) * saving.
+  const makeBins = lists => lists.map(members => {
+    const blocks=[];
+    const sorted=[...members].sort((a,b)=>b.length-a.length);
+    for(let i=0;i<sorted.length;i++) {
+      blocks.push(block(paired && i+1<sorted.length ? [sorted[i],sorted[++i]] : [sorted[i]]));
+    }
+    return {blocks,free:capacity-blocks.reduce((s,b)=>s+b.weight,0)};
+  });
+  for(let attempt=0;attempt<80;attempt++) {
+    const ordered=[...items];
+    if(attempt>0) for(let i=ordered.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[ordered[i],ordered[j]]=[ordered[j],ordered[i]];}
+    const lists=[], used=[];
+    for(const item of ordered){
+      let pick=-1,rest=Infinity;
+      for(let j=0;j<lists.length;j++){
+        const cost=item.length-(paired && lists[j].length%2===1?delta:0);
+        const free=capacity-used[j]-cost;
+        if(free>=0 && free<rest){pick=j;rest=free;}
+      }
+      if(pick<0){lists.push([item]);used.push(item.length);}
+      else {used[pick]+=item.length-(paired && lists[pick].length%2===1?delta:0);lists[pick].push(item);}
+    }
+    const candidate=makeBins(lists);
+    if(candidate.length<best.length || (candidate.length===best.length && candidate.reduce((s,b)=>s+b.free,0)>best.reduce((s,b)=>s+b.free,0)))best=candidate;
+  }
+  // Each feasible pipe also fits the relaxed weights length - saving/2.
+  // At most k weights greater than capacity/(k+1) fit into one pipe.
+  for(let k=1;k<=40;k++){
+    const large=items.filter(x=>(2*x.length-(paired?delta:0))*(k+1)>2*capacity).length;
+    lower=Math.max(lower,Math.ceil(large/k));
+  }
   let nodes=0, aborted=false;
-  const deadline=performance.now()+(options.timeLimitMs ?? 2200), limit=options.nodeLimit ?? 350000;
+  const deadline=performance.now()+(options.timeLimitMs ?? 4000), limit=options.nodeLimit ?? 350000;
+  let searchReason='bound';
+  // Search complete pipe patterns by quantities, rather than expanding every
+  // identical blank into a distinct branch. All feasible patterns must be
+  // enumerated before a failed feasibility search can prove a lower bound.
+  const lengths=[...new Set(items.map(x=>x.length))];
+  if(items.length>(options.patternMinItems ?? 32) && lengths.length<=8 && lower<best.length){
+    const counts=lengths.map(l=>items.filter(x=>x.length===l).length),patterns=[],current=lengths.map(()=>0);
+    let complete=true,visits=0;
+    function enumerate(index,sum,n){
+      if(++visits>150000 || patterns.length>=25000 || performance.now()>deadline){complete=false;return;}
+      if(index===lengths.length){if(n)patterns.push({counts:[...current],occupied:sum-(paired?Math.floor(n/2)*delta:0)});return;}
+      for(let q=0;q<=counts[index];q++){
+        const nextSum=sum+q*lengths[index],nextN=n+q;
+        if(nextSum-(paired?Math.floor(nextN/2)*delta:0)>capacity)break;
+        current[index]=q;enumerate(index+1,nextSum,nextN);if(!complete)return;
+      }
+      current[index]=0;
+    }
+    enumerate(0,0,0);
+    if(complete){
+      const byType=lengths.map((_,i)=>patterns.filter(p=>p.counts[i]>0).sort((a,b)=>b.occupied-a.occupied));
+      for(let target=lower;target<best.length;target++){
+        const memo=new Set(),chosen=[];
+        function searchCounts(left,slots,start=0){
+          if(++nodes>limit || (nodes%128===0 && performance.now()>deadline)){aborted=true;return false;}
+          const index=left.findIndex(n=>n>0);if(index<0)return true;if(!slots)return false;
+          const n=left.reduce((s,q)=>s+q,0),sum=left.reduce((s,q,i)=>s+q*lengths[i],0);
+          if(sum-(paired?Math.floor(n/2)*delta:0)>slots*capacity)return false;
+          const key=slots+'|'+start+'|'+left.join(',');if(memo.has(key))return false;
+          for(let pi=start;pi<byType[index].length;pi++){
+            const pattern=byType[index][pi];
+            if(pattern.counts.some((q,i)=>q>left[i]))continue;
+            chosen.push(pattern);
+            const next=left.map((q,i)=>q-pattern.counts[i]);
+            if(searchCounts(next,slots-1,next[index]>0?pi:0))return true;
+            chosen.pop();if(aborted)return false;
+          }
+          memo.add(key);return false;
+        }
+        if(searchCounts(counts,target)){
+          const queues=lengths.map(l=>items.filter(x=>x.length===l));
+          best=makeBins(chosen.map(p=>p.counts.flatMap((q,i)=>queues[i].splice(0,q))));lower=best.length;break;
+        }
+        if(aborted)break;lower=target+1;
+      }
+      searchReason=aborted?'limit':'complete';
+    }else searchReason='pattern-limit';
+  }else if(items.length>32 && lower<best.length)searchReason='large-order';
   // Exhaustively choose the largest remaining item as a singleton or paired with
   // every remaining length, then place that block in each distinct residual bin.
   // Equal lengths / residual capacities are interchangeable; IDs remain unique.
   if(items.length<=(options.exactLimit ?? 32) && lower<best.length){
+    searchReason='complete';
     for(let target=lower; target<best.length; target++){
       const bins=Array.from({length:target},()=>({free:capacity,blocks:[]}));
       const memo=new Set();
@@ -93,6 +175,7 @@ function solve(c, paired, options) {
       lower=target+1;
     }
   }
+  if(aborted)searchReason='limit';
   const resultBins=best.map((bin,i)=>{
     const blocks=bin.blocks.map(b=>({members:b.members.map(m=>({...m,length:mm(m.length)})),length:mm(b.weight-gap),paired:b.members.length===2}));
     const pairs=blocks.filter(b=>b.paired).length;
@@ -103,7 +186,7 @@ function solve(c, paired, options) {
   });
   const sum=key=>mm(resultBins.reduce((s,b)=>s+u(b[key]),0));
   const stockTotal=mm(resultBins.length*u(c.stock));
-  return {mode:paired?'paired':'ordinary',bins:resultBins,count:resultBins.length,lowerBound:lower,optimal:lower===resultBins.length,nodes,aborted,net:sum('net'),occupied:sum('occupied'),offcut:sum('offcut'),waste:sum('waste'),pairs:resultBins.reduce((s,b)=>s+b.pairs,0),stockTotal,utilization:sum('net')/stockTotal*100};
+  return {mode:paired?'paired':'ordinary',bins:resultBins,count:resultBins.length,lowerBound:lower,optimal:lower===resultBins.length,nodes,aborted,searchReason,net:sum('net'),occupied:sum('occupied'),offcut:sum('offcut'),waste:sum('waste'),pairs:resultBins.reduce((s,b)=>s+b.pairs,0),stockTotal,utilization:sum('net')/stockTotal*100};
 }
 export function calculate(c, options={}) {
   const errors=validate(c); if(errors.length) throw new Error(errors.join('\n'));
