@@ -1,6 +1,7 @@
 import './style.css';
 import { EXAMPLE, validate } from './solver.js';
 import { MAX_PILES, MAX_POSITIONS, parsePastedRows } from './order-input.js';
+import { FIRST_PART, MAX_PILE_LENGTH, AXIAL_GAP, CIRCUMFERENTIAL_GAP, pileParts, platesPerBand } from './plates.js';
 import { fmt, groupBins, pipeWord } from './layout.js';
 import { exportExcel, exportPdf } from './report.js';
 
@@ -16,7 +17,7 @@ const field = (name, label, value, min, max) => `
   </label>`;
 const row = ({length = '', quantity = ''} = {}) => `
   <tr><td class="row-number"></td>
-    <td><input class="row-length" aria-label="Длина сваи, мм" type="number" min="0.1" step="0.1" value="${length}"></td>
+    <td><input class="row-length" aria-label="Длина сваи, мм" type="number" min="0.1" max="${MAX_PILE_LENGTH}" step="0.1" value="${length}"><span class="part-preview" hidden></span></td>
     <td><input class="row-quantity" aria-label="Количество свай" type="number" min="1" max="${MAX_PILES}" step="1" value="${quantity}"></td>
     <td><button type="button" class="remove" aria-label="Удалить позицию">×</button></td>
   </tr>`;
@@ -52,11 +53,11 @@ $('#app').innerHTML = `
               ${field('stock', 'Длина исходной трубы', EXAMPLE.stock, 0.1, 100000)}
               ${field('diameter', 'Наружный диаметр', EXAMPLE.diameter, 1, 3000)}
             </div>
-            <p class="muted">Длина трубы в расчёте доступна целиком. Пропил, зазоры и торцовка — 0 мм.</p>
+            <p class="muted">Для заготовок свай пропил, зазоры и торцовка равны 0 мм.</p>
           </section>
           <section class="panel order-panel">
             <div class="panel-heading">
-              <div><h3>Сваи для раскроя</h3><p class="muted">Впиши длины заготовок до гибки и количество каждой длины.</p></div>
+              <div><h3>Сваи для раскроя</h3><p class="muted">Впиши полную длину сваи до гибки. Свая длиннее 12 000 мм делится на 12 000 мм и остаток.</p></div>
               <span id="order-total" class="total"></span>
             </div>
             <table class="order-table"><thead><tr>
@@ -67,6 +68,17 @@ $('#app').innerHTML = `
               <button type="button" id="paste-open" class="button secondary">Вставить из Excel</button>
               <p id="paste-status" role="status"></p>
             </div>
+          </section>
+          <section class="panel material" aria-labelledby="plates-input-title">
+            <h3 id="plates-input-title">Соединительные пластины</h3>
+            <p class="muted">Заполни для составных свай. Пластины вырезаются из остатков той же трубы.</p>
+            <div class="form-grid plate-input-grid">
+              ${field('plate-length', 'Длина вдоль трубы', '', 0.1, 100000)}
+              ${field('plate-width', 'Ширина по дуге трубы', '', 0.1, 10000)}
+              <label class="field"><span>Пластин на один стык</span><span class="input-wrap"><input name="plate-count" type="number" min="1" step="1"><span>шт.</span></span></label>
+            </div>
+            <p class="muted">Промежуток по окружности — ${CIRCUMFERENTIAL_GAP} мм. Между соседними отрезками под пластины вдоль трубы — ${AXIAL_GAP} мм.</p>
+            <p id="plate-preview" class="plate-preview" aria-live="polite"></p>
           </section>
         </fieldset>
         <div id="errors" role="alert"></div>
@@ -92,11 +104,14 @@ $('#app').innerHTML = `
       <p>Указывай длину заготовки до гибки в миллиметрах и количество. Нажимай Tab, чтобы идти от длины к количеству и дальше по таблице. Следующая строка добавляется автоматически. Кнопка × удаляет строку.</p>
       <p>Скопируй из Excel два соседних столбца в порядке <strong>длина в мм, количество в штуках</strong>. Нажми Ctrl+V (на Mac ⌘V) в нужной строке таблицы. Вставка заполнит ячейки с этой строки, при необходимости добавит новые и оставит остальные позиции на месте. Кнопка «Вставить из Excel» позволяет заменить весь список сразу. В длинах можно использовать запятую или точку.</p>
       <p>В одном заказе помещается до ${MAX_POSITIONS} позиций и ${fmt(MAX_PILES)} свай. «Загрузить пример» заполняет форму пробным заказом.</p>
+      <h3>Посчитай составные сваи и пластины</h3>
+      <p>В таблице укажи полную длину. Для сваи длиннее 12 000 мм программа создаст две части: 12 000 мм и оставшаяся длина. Например, 15 200 мм делятся на 12 000 и 3 200 мм. На одну составную сваю приходится один стык. Предел полной длины — 24 000 мм.</p>
+      <p>Введи длину пластины вдоль трубы, ширину по дуге и количество на один стык. По окружности между пластинами остаётся 15 мм. Между соседними отрезками под пластины вдоль трубы оставляем 20 мм. Карта показывает, сколько пластин получится из остатков найденного раскроя и сколько ещё потребуется. В закупку входят трубы под заготовки свай.</p>
       <h3>Рассчитай и прочитай карту</h3>
       <p>КОНТУР покажет число труб к закупке, процент использования материала и суммарный остаток. Одинаковые схемы объединяются. Пометка «× 20 труб» означает, что эту схему нужно повторить на 20 исходных трубах. На каждой схеме видны длины свай и остаток на одну трубу.</p>
       <p>«Минимум труб доказан» означает, что уложиться в меньшее количество нельзя. Если поиск ещё не подтвердил минимум, КОНТУР показывает пригодный план и нижнюю границу. Нажми «Искать дольше», чтобы продолжить поиск, или «Остановить поиск», чтобы увидеть лучший план, найденный к этому моменту.</p>
       <h3>Сохрани результат</h3>
-      <p>PDF удобно распечатать. В Excel есть исходный заказ, сводка, сгруппированные схемы и детали каждой трубы с координатами начала и конца реза. Расчёт и выгрузка выполняются на твоём устройстве.</p>
+      <p>PDF удобно распечатать. В Excel есть исходный заказ, сводка, сгруппированные схемы и детали каждой трубы с координатами реза. Для составного заказа добавляется лист «Пластины» с точкой начала, шагом и количеством отрезков. Расчёт и выгрузка выполняются на твоём устройстве.</p>
     </section>
   </dialog>
   <dialog id="paste-dialog" aria-labelledby="paste-title">
@@ -113,10 +128,33 @@ function updateTotal() {
   const quantity = [...document.querySelectorAll('.row-quantity')].reduce((sum, input) => sum + (Number(input.value) || 0), 0);
   $('#order-total').textContent = `${fmt(quantity)} шт.`;
 }
+function refreshPlatePreview() {
+  let joints = 0;
+  for (const tr of $('#rows').rows) {
+    const length = tr.querySelector('.row-length').valueAsNumber;
+    const quantity = tr.querySelector('.row-quantity').valueAsNumber;
+    const preview = tr.querySelector('.part-preview');
+    preview.hidden = !(length > FIRST_PART && length <= MAX_PILE_LENGTH);
+    if (preview.hidden) continue;
+    preview.textContent = pileParts(length).map(fmt).join(' + ') + ' мм';
+    if (Number.isInteger(quantity) && quantity > 0) joints += quantity;
+  }
+  const diameter = $('[name=diameter]').valueAsNumber;
+  const width = $('[name=plate-width]').valueAsNumber;
+  const perJoint = $('[name=plate-count]').valueAsNumber;
+  const perBand = diameter > 0 && width > 0 ? platesPerBand(diameter, width) : null;
+  const hints = [];
+  if (joints) hints.push(`Стыков в заказе: ${fmt(joints)}`);
+  if (perBand !== null) hints.push(`Пластин на одном отрезке: ${fmt(perBand)}`);
+  if (joints && Number.isSafeInteger(perJoint * joints) && Number.isInteger(perJoint) && perJoint > 0)
+    hints.push(`Нужно пластин: ${fmt(joints * perJoint)}`);
+  $('#plate-preview').textContent = hints.join(' · ');
+}
 function renumber() {
   document.querySelectorAll('.row-number').forEach((cell, i) => cell.textContent = i + 1);
   $('#add').disabled = $('#rows').rows.length >= MAX_POSITIONS;
   updateTotal();
+  refreshPlatePreview();
 }
 function appendBlankRow() {
   $('#rows').insertAdjacentHTML('beforeend', row());
@@ -138,12 +176,20 @@ function isBlankRow(tr) {
 function readOrder() {
   const rows = [...$('#rows').rows];
   while (rows.length && isBlankRow(rows.at(-1))) rows.pop();
-  return {
+  const order = {
     stock: $('[name=stock]').valueAsNumber, diameter: $('[name=diameter]').valueAsNumber,
     rows: rows.map(tr => ({
       length: tr.querySelector('.row-length').valueAsNumber, quantity: tr.querySelector('.row-quantity').valueAsNumber,
     })),
   };
+  if (order.rows.some(r => r.length > FIRST_PART)) {
+    order.plate = {
+      length: $('[name=plate-length]').valueAsNumber,
+      width: $('[name=plate-width]').valueAsNumber,
+      perJoint: $('[name=plate-count]').valueAsNumber,
+    };
+  }
+  return order;
 }
 function errors(messages) {
   $('#errors').replaceChildren(...messages.map(text => { const p = document.createElement('p'); p.textContent = text; return p; }));
@@ -186,20 +232,36 @@ function applyPaste(text, start) {
 }
 function renderBar(bin, stock) {
   const segments = bin.blocks.map(({length}) => `<span class="segment" style="width:${length / stock * 100}%" title="Свая ${fmt(length)} мм">${fmt(length)}</span>`);
-  if (bin.offcut) segments.push(`<span class="segment remainder" style="width:${bin.offcut / stock * 100}%" title="Остаток ${fmt(bin.offcut)} мм">${fmt(bin.offcut)}</span>`);
+  const cut = bin.plateCut, remaining = cut?.remaining ?? bin.offcut;
+  if (cut) segments.push(`<span class="segment plate-segment" style="width:${cut.reserved / stock * 100}%" title="Под пластины ${fmt(cut.reserved)} мм">${fmt(cut.reserved)}</span>`);
+  if (remaining) segments.push(`<span class="segment remainder" style="width:${remaining / stock * 100}%" title="Остаток ${fmt(remaining)} мм">${fmt(remaining)}</span>`);
   return `<div class="bar" aria-hidden="true">${segments.join('')}</div>`;
 }
-function renderScheme(bin, i, stock) {
+function renderScheme(bin, i, plan) {
   const parts = new Map();
   bin.blocks.forEach(({length}) => parts.set(length, (parts.get(length) || 0) + 1));
+  const cut = bin.plateCut;
   return `<article class="scheme">
     <div class="scheme-heading"><h3>Схема ${i + 1}</h3><span>× ${bin.quantity} ${pipeWord(bin.quantity)}</span></div>
-    ${renderBar(bin, stock)}
+    ${renderBar(bin, plan.config.stock)}
     <div class="scheme-details">
       <span>${[...parts].map(([length, quantity]) => `${fmt(length)} мм × ${quantity}`).join(' · ')}</span>
-      <span>Остаток ${fmt(bin.offcut)} мм / труба</span>
+      <span>Остаток ${fmt(cut?.remaining ?? bin.offcut)} мм / труба</span>
     </div>
+    ${cut ? `<p class="plate-cut-info">На одну трубу: ${fmt(cut.bands)} × ${fmt(plan.plates.bandLength)} мм под пластины (${fmt(cut.quantity)} шт.). Начало первого отрезка — ${fmt(cut.start)} мм.${cut.bands > 1 ? ` Шаг ${fmt(plan.plates.bandLength + AXIAL_GAP)} мм. Пластин на последнем отрезке: ${fmt(cut.lastBand)}.` : ''}</p>` : ''}
   </article>`;
+}
+function renderPlates(plan) {
+  const plates = plan.plates;
+  if (!plates) return '';
+  return `<section class="panel material plates-summary" aria-labelledby="plates-result-title">
+    <h3 id="plates-result-title">Составные сваи и пластины</h3>
+    <p>Свай: ${fmt(plan.quantity)}. Заготовок: ${fmt(plan.pieceCount)}. Стыков: <strong>${fmt(plates.joints)}</strong>.</p>
+    <p>Пластина <strong>${fmt(plates.bandLength)} × ${fmt(plates.width)} мм</strong> · ${fmt(plates.perJoint)} шт. на стык · до ${fmt(plates.perBand)} шт. на отрезок.</p>
+    <p>Нужно <strong>${fmt(plates.required)} шт.</strong> Из остатков по карте получится <strong>${fmt(plates.made)} шт.</strong> Отрезков под пластины: ${fmt(plates.bandCount)}.</p>
+    ${plates.shortage ? `<p class="proof incomplete">В остатках найденного раскроя не хватает ${fmt(plates.shortage)} пластин.</p>` : ''}
+    <p class="muted">Под пластины с промежутками отведено ${fmt(plates.reserved)} мм. Свободный остаток по длине — ${fmt(plates.remaining)} мм.</p>
+  </section>`;
 }
 function showResult(plan) {
   result = plan;
@@ -217,18 +279,19 @@ function showResult(plan) {
     : `<div class="proof incomplete"><p>${reason} Найден план на ${count} труб. Доказанная нижняя граница — ${lowerBound}. Минимум пока не доказан.</p><button type="button" class="button secondary" id="deeper">Искать дольше</button></div>`;
   $('#result').innerHTML = `
     <div class="metrics">
-      <div><span>Труб к закупке</span><strong>${fmt(count)}</strong><small>по ${fmt(config.stock)} мм</small></div>
-      <div><span>Использование трубы</span><strong>${fmt(utilization)}<sub>%</sub></strong><small>${fmt(plan.net)} мм на сваи</small></div>
-      <div><span>Общий остаток</span><strong>${fmt(offcut)}<sub>мм</sub></strong><small>на весь заказ</small></div>
+      <div><span>${plan.plates ? 'Труб под сваи' : 'Труб к закупке'}</span><strong>${fmt(count)}</strong><small>по ${fmt(config.stock)} мм</small></div>
+      <div><span>${plan.plates ? 'Использование под сваи' : 'Использование трубы'}</span><strong>${fmt(utilization)}<sub>%</sub></strong><small>${fmt(plan.net)} мм на сваи</small></div>
+      <div><span>${plan.plates ? 'Остаток до пластин' : 'Общий остаток'}</span><strong>${fmt(offcut)}<sub>мм</sub></strong><small>на весь заказ</small></div>
       <div><span>В заказе</span><strong>${fmt(quantity)}</strong><small>свай в раскрое</small></div>
     </div>
     ${status}
+    ${renderPlates(plan)}
     <div class="scheme-toolbar"><span>Уникальных схем: ${grouped.length}</span><div class="exports">
       <button type="button" class="button secondary" id="pdf">Скачать PDF</button>
       <button type="button" class="button secondary" id="excel">Скачать Excel</button>
     </div></div>
     <p id="export-error" role="alert"></p>
-    <div class="schemes">${grouped.map((bin, i) => renderScheme(bin, i, config.stock)).join('')}</div>`;
+    <div class="schemes">${grouped.map((bin, i) => renderScheme(bin, i, plan)).join('')}</div>`;
   $('#deeper')?.addEventListener('click', () => run(90, plan));
   for (const [id, save] of [['pdf', exportPdf], ['excel', exportExcel]]) {
     const button = $('#' + id);
@@ -284,6 +347,7 @@ $('#order-form').onsubmit = event => { event.preventDefault(); run(); };
 $('#order-inputs').oninput = event => {
   if (event.target.matches('.row-length')) ensureBlankRow();
   updateTotal();
+  refreshPlatePreview();
   invalidate();
   errors([]);
   pasteStatus();
@@ -322,6 +386,7 @@ $('#paste-form').onsubmit = event => {
 $('#example').onclick = () => {
   $('[name=stock]').value = EXAMPLE.stock;
   $('[name=diameter]').value = EXAMPLE.diameter;
+  for (const key of ['plate-length', 'plate-width', 'plate-count']) $(`[name=${key}]`).value = '';
   setRows(EXAMPLE.rows);
   invalidate();
   errors([]);

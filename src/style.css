@@ -77,6 +77,11 @@ fieldset { margin: 0; padding: 0; min-inline-size: 0; border: 0; display: grid; 
 .panel, .empty, .metrics, .scheme { background: white; border: 1px solid var(--line); border-radius: 11px; }
 .material { padding: 1.4rem; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0 .85rem; }
+.plate-input-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.material h3 + .muted { margin-top: .4rem; }
+.plate-preview { margin: .75rem 0 0; color: var(--muted); font-size: .875rem; font-weight: 650; }
+.plate-preview:empty { display: none; }
+.part-preview { display: block; color: #704218; font-size: .8rem; margin: .2rem 0; }
 .field { display: grid; gap: .35rem; font-weight: 650; font-size: .875rem; }
 .input-wrap {
   display: flex; align-items: center; background: #f7f8fa; border: 1px solid #cdd2d9;
@@ -159,8 +164,11 @@ dialog::backdrop { background: #0d0e11b3; }
   line-height: 1; background: #343c49; color: white; border-right: 1px solid #d4d9e1; font-size: .8rem; font-weight: 650;
 }
 .segment:nth-child(even) { background: #566071; }
+.segment.plate-segment { background: #89511e; color: white; }
 .segment.remainder { background: repeating-linear-gradient(135deg, #f3e7e5, #f3e7e5 5px, #edd8d5 5px, #edd8d5 7px); color: #743330; }
 .scheme-details { color: var(--muted); font-size: .875rem; }
+.plates-summary p { margin: .65rem 0 0; line-height: 1.5; }
+.plate-cut-info { margin: .7rem 0 0; font-size: .875rem; color: #704218; }
 footer { background: #15171b; color: #c4c8d0; margin-top: 3.5rem; padding: 1.6rem 0; font-size: .85rem; }
 footer .shell { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .65rem; }
 footer strong { color: #fff; letter-spacing: .13em; }
@@ -176,6 +184,7 @@ footer strong { color: #fff; letter-spacing: .13em; }
   .metrics > div:nth-child(odd) { border-left: 0; }
   .metrics strong { font-size: 1.7rem; }
   .material, .panel-heading { padding: 1rem; }
+  .plate-input-grid { grid-template-columns: 1fr; gap: .65rem; }
   .table-footer { padding: .65rem 1rem; }
 }
 @media (max-width: 380px) {

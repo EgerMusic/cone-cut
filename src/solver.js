@@ -1,5 +1,6 @@
 import loadHighs from 'highs';
 import { MAX_PILES, MAX_POSITIONS } from './order-input.js';
+import { FIRST_PART, MAX_PILE_LENGTH, pileParts, planPlates, platesPerBand } from './plates.js';
 
 // Store lengths as integer tenths of a millimetre, including all capacity checks.
 const unit = n => Math.round(n * 10);
@@ -17,26 +18,49 @@ export function validate(c) {
   }
   if (!Array.isArray(c.rows) || !c.rows.length || c.rows.length > MAX_POSITIONS)
     errors.push(`Добавь от 1 до ${MAX_POSITIONS} позиций свай.`);
-  let quantity = 0;
+  let quantity = 0, joints = 0;
   for (const [i, row] of (Array.isArray(c.rows) ? c.rows : []).entries()) {
     const r = row ?? {};
     if (!Number.isFinite(r.length) || r.length <= 0 || Math.abs(r.length * 10 - unit(r.length)) > 1e-6)
       errors.push(`Позиция ${i + 1}: нужна положительная длина с точностью до 0,1 мм.`);
-    if (r.length > c.stock) errors.push(`Позиция ${i + 1}: свая длиннее исходной трубы.`);
+    if (r.length > MAX_PILE_LENGTH) {
+      errors.push(`Позиция ${i + 1}: максимум ${MAX_PILE_LENGTH} мм, допускаются только две части.`);
+    } else if (r.length > FIRST_PART) {
+      if (c.stock < FIRST_PART) errors.push(`Позиция ${i + 1}: для составной сваи нужна исходная труба длиной не менее ${FIRST_PART} мм.`);
+      if (Number.isInteger(r.quantity) && r.quantity > 0) joints += r.quantity;
+    } else if (r.length > c.stock) errors.push(`Позиция ${i + 1}: цельная свая длиннее исходной трубы.`);
     if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > MAX_PILES)
       errors.push(`Позиция ${i + 1}: количество — целое число от 1 до ${MAX_PILES}.`);
     quantity += r.quantity;
   }
   if (quantity > MAX_PILES) errors.push(`В одном заказе поддерживается до ${MAX_PILES} свай.`);
+  if (joints) {
+    const {length, width, perJoint} = c.plate ?? {};
+    if (!Number.isFinite(length) || length < 0.1 || length > c.stock || Math.abs(length * 10 - unit(length)) > 1e-6)
+      errors.push('Задай длину пластины вдоль трубы с точностью до 0,1 мм. Она должна помещаться на исходной трубе.');
+    if (!Number.isFinite(width) || width < 0.1 || Math.abs(width * 10 - unit(width)) > 1e-6)
+      errors.push('Задай ширину пластины по дуге с точностью до 0,1 мм.');
+    else if (platesPerBand(c.diameter, width) < 1)
+      errors.push('Ширина пластины вместе с промежутком 15 мм превышает окружность трубы.');
+    if (!Number.isSafeInteger(perJoint) || perJoint < 1 || !Number.isSafeInteger(perJoint * joints))
+      errors.push('Количество пластин на один стык должно быть положительным целым числом.');
+  }
   return errors;
 }
 
 function prepare(c) {
   const types = new Map();
   c.rows.forEach((row, i) => {
-    const length = unit(row.length);
-    if (!types.has(length)) types.set(length, { length, items: [] });
-    for (let j = 0; j < row.quantity; j++) types.get(length).items.push({ id: `${i + 1}.${j + 1}`, row: i + 1, length: row.length });
+    const parts = pileParts(row.length);
+    parts.forEach((part, k) => {
+      const length = unit(part);
+      if (!types.has(length)) types.set(length, { length, items: [] });
+      for (let j = 0; j < row.quantity; j++) {
+        const pileId = `${i + 1}.${j + 1}`;
+        const id = parts.length === 1 ? pileId : `${pileId}/${k + 1}`;
+        types.get(length).items.push({ id, pileId, row: i + 1, length: part, part: k + 1, partCount: parts.length });
+      }
+    });
   });
   return [...types.values()].sort((a, b) => b.length - a.length);
 }
@@ -185,9 +209,13 @@ function resultFor(config, types, plan, bound, meta) {
     return { number: i + 1, blocks: members.map(m => ({ members: [m], length: m.length })), occupied: mm(occupied), offcut: mm(capacity - occupied) };
   });
   const net = types.reduce((s, t) => s + t.length * t.items.length, 0), stockTotal = plan.length * capacity;
+  const quantity = config.rows.reduce((sum, row) => sum + row.quantity, 0);
+  const pieceCount = types.reduce((sum, type) => sum + type.items.length, 0);
+  const joints = pieceCount - quantity;
+  const plates = joints ? planPlates(bins, config.plate, config.diameter, joints) : null;
   return { config: structuredClone(config), bins, count: plan.length, lowerBound: bound, optimal: bound === plan.length,
     net: mm(net), stockTotal: mm(stockTotal), offcut: mm(stockTotal - net), utilization: net / stockTotal * 100,
-    quantity: types.reduce((s, t) => s + t.items.length, 0), ...meta };
+    quantity, pieceCount, joints, plates, ...meta };
 }
 let runtime;
 export async function calculate(config, options = {}, context = {}) {

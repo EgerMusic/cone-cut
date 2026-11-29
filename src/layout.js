@@ -4,7 +4,9 @@ export const pipeWord = n => n % 10 === 1 && n % 100 !== 11 ? 'труба'
 export function groupBins(bins) {
   const groups = new Map();
   for (const bin of bins) {
-    const key = bin.blocks.map(b => Math.round(b.length * 10)).sort((a, b) => b - a).join(',');
+    const lengths = bin.blocks.map(b => Math.round(b.length * 10)).sort((a, b) => b - a).join(',');
+    const cut = bin.plateCut;
+    const key = cut ? `${lengths}|${cut.bands},${cut.lastBand}` : lengths;
     if (!groups.has(key)) groups.set(key, { ...bin, quantity: 0 });
     groups.get(key).quantity++;
   }
