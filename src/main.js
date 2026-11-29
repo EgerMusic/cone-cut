@@ -55,6 +55,19 @@ $('#app').innerHTML = `
             </div>
             <p class="muted">Для заготовок свай пропил, зазоры и торцовка равны 0 мм.</p>
           </section>
+          <details id="plates-input" class="panel plate-settings">
+            <summary>Соединительные пластины</summary>
+            <div class="material">
+              <p class="muted">Заполни для составных свай. Пластины вырезаются из остатков той же трубы.</p>
+              <div class="form-grid plate-input-grid">
+                ${field('plate-length', 'Длина вдоль трубы', '', 0.1, 100000)}
+                ${field('plate-width', 'Ширина по дуге трубы', '', 0.1, 10000)}
+                <label class="field"><span>Пластин на один стык</span><span class="input-wrap"><input name="plate-count" type="number" min="1" step="1"><span>шт.</span></span></label>
+              </div>
+              <p class="muted">Промежуток по окружности — ${CIRCUMFERENTIAL_GAP} мм. Между соседними отрезками под пластины вдоль трубы — ${AXIAL_GAP} мм.</p>
+              <p id="plate-preview" class="plate-preview" aria-live="polite"></p>
+            </div>
+          </details>
           <section class="panel order-panel">
             <div class="panel-heading">
               <div><h3>Сваи для раскроя</h3><p class="muted">Впиши полную длину сваи до гибки. Свая длиннее 12 000 мм делится на 12 000 мм и остаток.</p></div>
@@ -68,17 +81,6 @@ $('#app').innerHTML = `
               <button type="button" id="paste-open" class="button secondary">Вставить из Excel</button>
               <p id="paste-status" role="status"></p>
             </div>
-          </section>
-          <section class="panel material" aria-labelledby="plates-input-title">
-            <h3 id="plates-input-title">Соединительные пластины</h3>
-            <p class="muted">Заполни для составных свай. Пластины вырезаются из остатков той же трубы.</p>
-            <div class="form-grid plate-input-grid">
-              ${field('plate-length', 'Длина вдоль трубы', '', 0.1, 100000)}
-              ${field('plate-width', 'Ширина по дуге трубы', '', 0.1, 10000)}
-              <label class="field"><span>Пластин на один стык</span><span class="input-wrap"><input name="plate-count" type="number" min="1" step="1"><span>шт.</span></span></label>
-            </div>
-            <p class="muted">Промежуток по окружности — ${CIRCUMFERENTIAL_GAP} мм. Между соседними отрезками под пластины вдоль трубы — ${AXIAL_GAP} мм.</p>
-            <p id="plate-preview" class="plate-preview" aria-live="polite"></p>
           </section>
         </fieldset>
         <div id="errors" role="alert"></div>
@@ -106,7 +108,7 @@ $('#app').innerHTML = `
       <p>В одном заказе помещается до ${MAX_POSITIONS} позиций и ${fmt(MAX_PILES)} свай. «Загрузить пример» заполняет форму пробным заказом.</p>
       <h3>Посчитай составные сваи и пластины</h3>
       <p>В таблице укажи полную длину. Для сваи длиннее 12 000 мм программа создаст две части: 12 000 мм и оставшаяся длина. Например, 15 200 мм делятся на 12 000 и 3 200 мм. На одну составную сваю приходится один стык. Предел полной длины — 24 000 мм.</p>
-      <p>Введи длину пластины вдоль трубы, ширину по дуге и количество на один стык. По окружности между пластинами остаётся 15 мм. Между соседними отрезками под пластины вдоль трубы оставляем 20 мм. Карта показывает, сколько пластин получится из остатков найденного раскроя и сколько ещё потребуется. В закупку входят трубы под заготовки свай.</p>
+      <p>Раскрой «Соединительные пластины» над таблицей свай. Введи длину пластины вдоль трубы, ширину по дуге и количество на один стык. По окружности между пластинами остаётся 15 мм. Между соседними отрезками под пластины вдоль трубы оставляем 20 мм. Карта показывает, сколько пластин получится из остатков найденного раскроя и сколько ещё потребуется. В закупку входят трубы под заготовки свай.</p>
       <h3>Рассчитай и прочитай карту</h3>
       <p>КОНТУР покажет число труб к закупке, процент использования материала и суммарный остаток. Одинаковые схемы объединяются. Пометка «× 20 труб» означает, что эту схему нужно повторить на 20 исходных трубах. На каждой схеме видны длины свай и остаток на одну трубу.</p>
       <p>«Минимум труб доказан» означает, что уложиться в меньшее количество нельзя. Если поиск ещё не подтвердил минимум, КОНТУР показывает пригодный план и нижнюю границу. Нажми «Искать дольше», чтобы продолжить поиск, или «Остановить поиск», чтобы увидеть лучший план, найденный к этому моменту.</p>
@@ -319,7 +321,10 @@ function run(seconds = 30, previous) {
   const config = readOrder();
   const problems = validate(config);
   errors(problems);
-  if (problems.length) return;
+  if (problems.length) {
+    if (config.plate) $('#plates-input').open = true;
+    return;
+  }
   incumbent = previous;
   // Keep the last completed plan visible, but avoid launching competing searches.
   if ($('#deeper')) $('#deeper').disabled = true;
@@ -387,6 +392,7 @@ $('#example').onclick = () => {
   $('[name=stock]').value = EXAMPLE.stock;
   $('[name=diameter]').value = EXAMPLE.diameter;
   for (const key of ['plate-length', 'plate-width', 'plate-count']) $(`[name=${key}]`).value = '';
+  $('#plates-input').open = false;
   setRows(EXAMPLE.rows);
   invalidate();
   errors([]);

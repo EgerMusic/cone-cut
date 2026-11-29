@@ -76,6 +76,16 @@ h3 { margin: 0; font-size: 1.075rem; letter-spacing: -.02em; }
 fieldset { margin: 0; padding: 0; min-inline-size: 0; border: 0; display: grid; gap: .95rem; }
 .panel, .empty, .metrics, .scheme { background: white; border: 1px solid var(--line); border-radius: 11px; }
 .material { padding: 1.4rem; }
+.plate-settings > summary {
+  padding: 1rem 1.4rem;
+  cursor: pointer;
+  border-radius: 11px;
+  font-size: 1.075rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.plate-settings > summary:hover { background: #f7f8fa; }
+.plate-settings > .material { padding-top: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0 .85rem; }
 .plate-input-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .material h3 + .muted { margin-top: .4rem; }
@@ -184,6 +194,7 @@ footer strong { color: #fff; letter-spacing: .13em; }
   .metrics > div:nth-child(odd) { border-left: 0; }
   .metrics strong { font-size: 1.7rem; }
   .material, .panel-heading { padding: 1rem; }
+  .plate-settings > summary { padding-inline: 1rem; }
   .plate-input-grid { grid-template-columns: 1fr; gap: .65rem; }
   .table-footer { padding: .65rem 1rem; }
 }
