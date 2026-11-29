@@ -1,194 +1,242 @@
-// All dimensions are integer tenths of a millimetre inside the solver.
-const u = n => Math.round(n * 10);
+import loadHighs from 'highs';
+
+// Store lengths as integer tenths of a millimetre, including all capacity checks.
+const unit = n => Math.round(n * 10);
 const mm = n => n / 10;
-export const EXAMPLE = { diameter: 325, cone: 500, stock: 12000, rows: [{ length: 6100, quantity: 8 }, { length: 4200, quantity: 6 }, { length: 3000, quantity: 6 }] };
-export const pairSaving = c => Math.max(0, c.cone - 100);
+export const EXAMPLE = { diameter: 325, stock: 12000, rows: [
+  { length: 6100, quantity: 8 }, { length: 4200, quantity: 6 }, { length: 3000, quantity: 6 },
+] };
 export function validate(c) {
   const errors = [];
-  for (const [key, name, min, max] of [['diameter','Диаметр',1,3000],['cone','Длина конуса',100,100000],['stock','Длина трубы',1,100000]]) {
-    const v = c[key];
-    if (!Number.isFinite(v) || v < min || v > max || Math.abs(v * 10 - Math.round(v * 10)) > 1e-6) errors.push(`${name}: от ${min} до ${max} мм, не более одного знака после запятой.`);
+  if (!c || typeof c !== 'object') return ['Не заданы параметры заказа.'];
+  for (const [key, label, min, max] of [['stock', 'Длина исходной трубы', 0.1, 100000], ['diameter', 'Диаметр', 1, 3000]]) {
+    const n = c[key];
+    if (!Number.isFinite(n) || n < min || n > max || Math.abs(n * 10 - unit(n)) > 1e-6)
+      errors.push(`${label}: от ${min} до ${max} мм, точность до 0,1 мм.`);
   }
-  if (!Array.isArray(c.rows) || !c.rows.length || c.rows.length > 50) errors.push('Добавь от 1 до 50 позиций заказа.');
-  let count = 0;
-  for (const [i, r] of (Array.isArray(c.rows) ? c.rows : []).entries()) {
-    if (!Number.isFinite(r.length) || r.length <= 0 || r.length > 100000 || Math.abs(r.length * 10 - Math.round(r.length * 10)) > 1e-6) errors.push(`Позиция ${i+1}: нужна положительная длина с точностью до 0,1 мм.`);
-    if (r.length < c.cone) errors.push(`Позиция ${i+1}: заготовка короче конусного участка.`);
-    if (r.length > c.stock) errors.push(`Позиция ${i+1}: заготовка длиннее исходной трубы.`);
-    if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > 500) errors.push(`Позиция ${i+1}: количество — целое число от 1 до 500.`);
-    count += r.quantity;
+  if (!Array.isArray(c.rows) || !c.rows.length || c.rows.length > 50)
+    errors.push('Добавь от 1 до 50 позиций свай.');
+  let quantity = 0;
+  for (const [i, row] of (Array.isArray(c.rows) ? c.rows : []).entries()) {
+    const r = row ?? {};
+    if (!Number.isFinite(r.length) || r.length <= 0 || Math.abs(r.length * 10 - unit(r.length)) > 1e-6)
+      errors.push(`Позиция ${i + 1}: нужна положительная длина с точностью до 0,1 мм.`);
+    if (r.length > c.stock) errors.push(`Позиция ${i + 1}: свая длиннее исходной трубы.`);
+    if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > 500)
+      errors.push(`Позиция ${i + 1}: количество — целое число от 1 до 500.`);
+    quantity += r.quantity;
   }
-  if (count > 500) errors.push('В одном расчёте поддерживается до 500 свай. Количество закупаемых труб не ограничено.');
+  if (quantity > 500) errors.push('В одном заказе поддерживается до 500 свай. Число труб к закупке не ограничивается.');
   return errors;
 }
-function pack(blocks, capacity) {
-  const bins = [];
-  for (const block of [...blocks].sort((a,b) => b.weight-a.weight)) {
-    let best = -1, rest = Infinity;
-    bins.forEach((b,i) => { if (b.free >= block.weight && b.free-block.weight < rest) { best=i; rest=b.free-block.weight; } });
-    if (best < 0) { bins.push({ free: capacity, blocks: [] }); best=bins.length-1; }
-    bins[best].free -= block.weight; bins[best].blocks.push(block);
-  }
-  return bins;
-}
-function solve(c, paired, options) {
-  const gap=0, delta=u(pairSaving(c)), capacity=u(c.stock);
-  const items=c.rows.flatMap((r, row) => Array.from({length:r.quantity}, (_,i)=>({id:`${row+1}.${i+1}`, row:row+1, length:u(r.length)}))).sort((a,b)=>b.length-a.length);
-  const block = members => ({ members, weight: members.reduce((s,x)=>s+x.length,0) - (members.length===2 ? delta : 0) });
-  let best=pack(items.map(x=>block([x])),capacity);
-  let seed=9137;
-  const rand=()=>{ seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
-  if (paired && delta>0) {
-    for (let attempt=0; attempt<96; attempt++) {
-      const left=[...items], blocks=[];
-      if(attempt>2) for(let i=left.length-1;i>0;i--){const j=Math.floor(rand()*(i+1)); [left[i],left[j]]=[left[j],left[i]];}
-      while(left.length){
-        const a=left.shift(); let j=-1;
-        for(let k=0;k<left.length;k++) if(block([a,left[k]]).weight<=capacity){j=k; if(attempt!==1) break;}
-        if(j>=0 && (attempt<3 || rand()>0.12)) blocks.push(block([a,left.splice(j,1)[0]])); else blocks.push(block([a]));
-      }
-      const candidate=pack(blocks,capacity);
-      const pairs=b=>b.reduce((s,x)=>s+x.blocks.filter(y=>y.members.length===2).length,0);
-      if(candidate.length<best.length || (candidate.length===best.length && pairs(candidate)>pairs(best))) best=candidate;
-    }
-  }
-  const total=items.reduce((s,x)=>s+x.length+gap,0);
-  const discount=paired ? Math.floor(items.length/2)*Math.max(0,delta) : 0;
-  let lower=Math.max(1,Math.ceil((total-discount)/capacity));
-  // Pairing can be postponed until a pipe's members are known: its occupied
-  // length is sum(lengths) - floor(member count / 2) * saving.
-  const makeBins = lists => lists.map(members => {
-    const blocks=[];
-    const sorted=[...members].sort((a,b)=>b.length-a.length);
-    for(let i=0;i<sorted.length;i++) {
-      blocks.push(block(paired && i+1<sorted.length ? [sorted[i],sorted[++i]] : [sorted[i]]));
-    }
-    return {blocks,free:capacity-blocks.reduce((s,b)=>s+b.weight,0)};
+
+function prepare(c) {
+  const types = new Map();
+  c.rows.forEach((row, i) => {
+    const length = unit(row.length);
+    if (!types.has(length)) types.set(length, { length, items: [] });
+    for (let j = 0; j < row.quantity; j++) types.get(length).items.push({ id: `${i + 1}.${j + 1}`, row: i + 1, length: row.length });
   });
-  for(let attempt=0;attempt<80;attempt++) {
-    const ordered=[...items];
-    if(attempt>0) for(let i=ordered.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[ordered[i],ordered[j]]=[ordered[j],ordered[i]];}
-    const lists=[], used=[];
-    for(const item of ordered){
-      let pick=-1,rest=Infinity;
-      for(let j=0;j<lists.length;j++){
-        const cost=item.length-(paired && lists[j].length%2===1?delta:0);
-        const free=capacity-used[j]-cost;
-        if(free>=0 && free<rest){pick=j;rest=free;}
-      }
-      if(pick<0){lists.push([item]);used.push(item.length);}
-      else {used[pick]+=item.length-(paired && lists[pick].length%2===1?delta:0);lists[pick].push(item);}
-    }
-    const candidate=makeBins(lists);
-    if(candidate.length<best.length || (candidate.length===best.length && candidate.reduce((s,b)=>s+b.free,0)>best.reduce((s,b)=>s+b.free,0)))best=candidate;
-  }
-  // Each feasible pipe also fits the relaxed weights length - saving/2.
-  // At most k weights greater than capacity/(k+1) fit into one pipe.
-  for(let k=1;k<=40;k++){
-    const large=items.filter(x=>(2*x.length-(paired?delta:0))*(k+1)>2*capacity).length;
-    lower=Math.max(lower,Math.ceil(large/k));
-  }
-  let nodes=0, aborted=false;
-  const deadline=performance.now()+(options.timeLimitMs ?? 4000), limit=options.nodeLimit ?? 350000;
-  let searchReason='bound';
-  // Search complete pipe patterns by quantities, rather than expanding every
-  // identical blank into a distinct branch. All feasible patterns must be
-  // enumerated before a failed feasibility search can prove a lower bound.
-  const lengths=[...new Set(items.map(x=>x.length))];
-  if(items.length>(options.patternMinItems ?? 32) && lengths.length<=8 && lower<best.length){
-    const counts=lengths.map(l=>items.filter(x=>x.length===l).length),patterns=[],current=lengths.map(()=>0);
-    let complete=true,visits=0;
-    function enumerate(index,sum,n){
-      if(++visits>150000 || patterns.length>=25000 || performance.now()>deadline){complete=false;return;}
-      if(index===lengths.length){if(n)patterns.push({counts:[...current],occupied:sum-(paired?Math.floor(n/2)*delta:0)});return;}
-      for(let q=0;q<=counts[index];q++){
-        const nextSum=sum+q*lengths[index],nextN=n+q;
-        if(nextSum-(paired?Math.floor(nextN/2)*delta:0)>capacity)break;
-        current[index]=q;enumerate(index+1,nextSum,nextN);if(!complete)return;
-      }
-      current[index]=0;
-    }
-    enumerate(0,0,0);
-    if(complete){
-      const byType=lengths.map((_,i)=>patterns.filter(p=>p.counts[i]>0).sort((a,b)=>b.occupied-a.occupied));
-      for(let target=lower;target<best.length;target++){
-        const memo=new Set(),chosen=[];
-        function searchCounts(left,slots,start=0){
-          if(++nodes>limit || (nodes%128===0 && performance.now()>deadline)){aborted=true;return false;}
-          const index=left.findIndex(n=>n>0);if(index<0)return true;if(!slots)return false;
-          const n=left.reduce((s,q)=>s+q,0),sum=left.reduce((s,q,i)=>s+q*lengths[i],0);
-          if(sum-(paired?Math.floor(n/2)*delta:0)>slots*capacity)return false;
-          const key=slots+'|'+start+'|'+left.join(',');if(memo.has(key))return false;
-          for(let pi=start;pi<byType[index].length;pi++){
-            const pattern=byType[index][pi];
-            if(pattern.counts.some((q,i)=>q>left[i]))continue;
-            chosen.push(pattern);
-            const next=left.map((q,i)=>q-pattern.counts[i]);
-            if(searchCounts(next,slots-1,next[index]>0?pi:0))return true;
-            chosen.pop();if(aborted)return false;
-          }
-          memo.add(key);return false;
-        }
-        if(searchCounts(counts,target)){
-          const queues=lengths.map(l=>items.filter(x=>x.length===l));
-          best=makeBins(chosen.map(p=>p.counts.flatMap((q,i)=>queues[i].splice(0,q))));lower=best.length;break;
-        }
-        if(aborted)break;lower=target+1;
-      }
-      searchReason=aborted?'limit':'complete';
-    }else searchReason='pattern-limit';
-  }else if(items.length>32 && lower<best.length)searchReason='large-order';
-  // Exhaustively choose the largest remaining item as a singleton or paired with
-  // every remaining length, then place that block in each distinct residual bin.
-  // Equal lengths / residual capacities are interchangeable; IDs remain unique.
-  if(items.length<=(options.exactLimit ?? 32) && lower<best.length){
-    searchReason='complete';
-    for(let target=lower; target<best.length; target++){
-      const bins=Array.from({length:target},()=>({free:capacity,blocks:[]}));
-      const memo=new Set();
-      function search(left){
-        nodes++;
-        if(nodes>limit || (nodes%256===0 && performance.now()>deadline)){aborted=true;return false;}
-        if(!left.length) return true;
-        const sum=left.reduce((s,x)=>s+x.length+gap,0)-(paired?Math.floor(left.length/2)*Math.max(0,delta):0);
-        if(sum>bins.reduce((s,b)=>s+b.free,0)) return false;
-        const key=left.map(x=>x.length).join(',')+'|'+bins.map(b=>b.free).sort((a,b)=>a-b).join(',');
-        if(memo.has(key)) return false;
-        const a=left[0], choices=[];
-        if(paired && delta>0){const seen=new Set();for(let j=1;j<left.length;j++) if(!seen.has(left[j].length)){seen.add(left[j].length);choices.push(j);}}
-        choices.push(-1);
-        for(const partner of choices){
-          const b=block(partner<0?[a]:[a,left[partner]]);
-          const next=left.filter((_,i)=>i!==0 && i!==partner), seen=new Set();
-          for(const bin of [...bins].sort((a,b)=>a.free-b.free)){
-            if(bin.free<b.weight || seen.has(bin.free)) continue;
-            seen.add(bin.free); bin.free-=b.weight; bin.blocks.push(b);
-            if(search(next)) return true;
-            bin.blocks.pop(); bin.free+=b.weight;
-            if(aborted) return false;
-          }
-        }
-        memo.add(key); return false;
-      }
-      if(search(items)){best=bins.filter(b=>b.blocks.length);lower=best.length;break;}
-      if(aborted) break;
-      lower=target+1;
-    }
-  }
-  if(aborted)searchReason='limit';
-  const resultBins=best.map((bin,i)=>{
-    const blocks=bin.blocks.map(b=>({members:b.members.map(m=>({...m,length:mm(m.length)})),length:mm(b.weight-gap),paired:b.members.length===2}));
-    const pairs=blocks.filter(b=>b.paired).length;
-    const net=blocks.flatMap(b=>b.members).reduce((s,m)=>s+u(m.length),0)-pairs*delta;
-    const process=0;
-    const occupied=net, offcut=u(c.stock)-occupied;
-    return {number:i+1,blocks,pairs,net:mm(net),process:mm(process),occupied:mm(occupied),offcut:mm(offcut),waste:mm(u(c.stock)-net)};
-  });
-  const sum=key=>mm(resultBins.reduce((s,b)=>s+u(b[key]),0));
-  const stockTotal=mm(resultBins.length*u(c.stock));
-  return {mode:paired?'paired':'ordinary',bins:resultBins,count:resultBins.length,lowerBound:lower,optimal:lower===resultBins.length,nodes,aborted,searchReason,net:sum('net'),occupied:sum('occupied'),offcut:sum('offcut'),waste:sum('waste'),pairs:resultBins.reduce((s,b)=>s+b.pairs,0),stockTotal,utilization:sum('net')/stockTotal*100};
+  return [...types.values()].sort((a, b) => b.length - a.length);
 }
-export function calculate(c, options={}) {
-  const errors=validate(c); if(errors.length) throw new Error(errors.join('\n'));
-  return {config:structuredClone(c),ordinary:solve(c,false,options),paired:solve(c,true,options)};
+function greedy(types, capacity) {
+  const items = types.flatMap((t, i) => t.items.map(() => ({ type: i, length: t.length })));
+  let best;
+  let seed = 3107;
+  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const ordered = [...items];
+    if (attempt > 1) for (let i = ordered.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1)); [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+    }
+    if (attempt === 1) ordered.reverse();
+    const bins = [];
+    for (const item of ordered) {
+      let pick = -1, free = Infinity;
+      for (let i = 0; i < bins.length; i++) if (bins[i].free >= item.length && bins[i].free < free) {
+        pick = i; free = bins[i].free;
+      }
+      if (pick < 0) { bins.push({ free: capacity, counts: types.map(() => 0) }); pick = bins.length - 1; }
+      bins[pick].free -= item.length; bins[pick].counts[item.type]++;
+    }
+    if (!best || bins.length < best.length) best = bins;
+  }
+  return best.map(b => b.counts);
+}
+function lowerBound(types, capacity) {
+  let bound = Math.ceil(types.reduce((s, t) => s + t.length * t.items.length, 0) / capacity);
+  for (let k = 1; k <= 50; k++) {
+    const count = types.reduce((s, t) => s + (t.length * (k + 1) > capacity ? t.items.length : 0), 0);
+    bound = Math.max(bound, Math.ceil(count / k));
+  }
+  return bound;
+}
+function enumeratePatterns(types, capacity, options) {
+  const patterns = [], counts = types.map(() => 0), deadline = performance.now() + (options.patternTimeMs ?? 1200);
+  let complete = true, visits = 0;
+  function visit(i, rest, n) {
+    if (++visits > (options.patternVisitLimit ?? 250000) || patterns.length >= (options.patternLimit ?? 30000) || performance.now() > deadline) {
+      complete = false; return;
+    }
+    if (i === types.length) {
+      // Covering formulation: non-maximal patterns are dominated. Extra pieces
+      // are trimmed after solving, so the actual order is still filled exactly.
+      if (n && !types.some((t, j) => counts[j] < t.items.length && t.length <= rest)) patterns.push([...counts]);
+      return;
+    }
+    const max = Math.min(types[i].items.length, Math.floor(rest / types[i].length));
+    for (let q = max; q >= 0; q--) {
+      counts[i] = q; visit(i + 1, rest - q * types[i].length, n + q);
+      if (!complete) return;
+    }
+    counts[i] = 0;
+  }
+  visit(0, capacity, 0);
+  return { patterns, complete };
+}
+function patternModel(types, patterns, seed) {
+  const keys = new Map(patterns.map((p, i) => [p.join(','), i]));
+  for (const p of seed) if (!keys.has(p.join(','))) { keys.set(p.join(','), patterns.length); patterns.push(p); }
+  const start = new Float64Array(patterns.length);
+  for (const p of seed) start[keys.get(p.join(','))]++;
+  const starts = [0], indices = [], values = [];
+  for (const p of patterns) {
+    p.forEach((q, i) => { if (q) { indices.push(i); values.push(q); } }); starts.push(indices.length);
+  }
+  return {
+    data: { numCols: patterns.length, numRows: types.length, colCost: patterns.map(() => 1),
+      colLower: patterns.map(() => 0), colUpper: patterns.map(() => seed.length),
+      rowLower: types.map(t => t.items.length), rowUpper: types.map(() => Infinity),
+      integrality: patterns.map(() => 1),
+      matrix: { format: 'csc', numRows: types.length, numCols: patterns.length, starts, indices, values } },
+    start,
+    decode(solution) {
+      const remaining = types.map(t => t.items.length), bins = [];
+      for (let j = 0; j < patterns.length; j++) {
+        if (!Number.isFinite(solution[j]) || Math.abs(solution[j] - Math.round(solution[j])) > 1e-5 || solution[j] < -1e-5)
+          throw new Error('Оптимизатор вернул нецелое количество труб.');
+        for (let k = 0; k < Math.round(solution[j]); k++) {
+          const p = patterns[j].map((q, i) => { const take = Math.min(remaining[i], q); remaining[i] -= take; return take; });
+          if (p.some(q => q)) bins.push(p);
+        }
+      }
+      if (remaining.some(q => q)) throw new Error('Оптимизатор не выполнил весь заказ.');
+      return bins;
+    },
+  };
+}
+
+// Fallback complete formulation: integer quantities of each length in each
+// candidate pipe, plus a binary variable indicating whether the pipe is used.
+// This avoids claiming optimality for an incomplete set of enumerated patterns.
+function assignmentModel(types, capacity, seed, lower) {
+  const b = seed.length, t = types.length, n = b + b * t;
+  const costs = Array(n).fill(0), lo = Array(n).fill(0), hi = Array(n).fill(1), start = new Float64Array(n);
+  const rows = [], rowLower = [], rowUpper = [];
+  const addRow = (entries, low, high) => { rows.push(entries); rowLower.push(low); rowUpper.push(high); };
+  const x = (i, j) => b + j * t + i;
+  const sorted = [...seed].sort((a, z) => z.reduce((s, q, i) => s + q * types[i].length, 0) - a.reduce((s, q, i) => s + q * types[i].length, 0));
+  for (let j = 0; j < b; j++) {
+    costs[j] = 1; start[j] = 1; if (j < lower) lo[j] = 1;
+    const cap = [[j, -capacity]];
+    for (let i = 0; i < t; i++) {
+      hi[x(i, j)] = Math.min(types[i].items.length, Math.floor(capacity / types[i].length));
+      start[x(i, j)] = sorted[j][i]; cap.push([x(i, j), types[i].length]);
+    }
+    addRow(cap, -Infinity, 0);
+    if (j + 1 < b) {
+      addRow([[j, 1], [j + 1, -1]], 0, Infinity);
+      addRow(types.flatMap((type, i) => [[x(i, j), type.length], [x(i, j + 1), -type.length]]), 0, Infinity);
+    }
+  }
+  for (let i = 0; i < t; i++) addRow(Array.from({ length: b }, (_, j) => [x(i, j), 1]), types[i].items.length, types[i].items.length);
+  const starts = [0], indices = [], values = [];
+  for (const row of rows) { for (const [i, v] of row) { indices.push(i); values.push(v); } starts.push(indices.length); }
+  return { data: { numCols: n, numRows: rows.length, colCost: costs, colLower: lo, colUpper: hi,
+      rowLower, rowUpper, integrality: Array(n).fill(1),
+      matrix: { format: 'csr', numRows: rows.length, numCols: n, starts, indices, values } }, start,
+    decode(solution) {
+      return Array.from({ length: b }, (_, j) => types.map((_, i) => {
+        const value = solution[x(i, j)];
+        if (!Number.isFinite(value) || Math.abs(value - Math.round(value)) > 1e-5 || value < -1e-5) throw new Error('Некорректное количество свай.');
+        return Math.round(value);
+      })).filter(p => p.some(q => q));
+    },
+  };
+}
+function checkPlan(plan, types, capacity) {
+  const counts = types.map(() => 0);
+  for (const p of plan) {
+    if (p.length !== types.length || p.some(q => !Number.isInteger(q) || q < 0)) throw new Error('Неверный состав схемы.');
+    if (p.reduce((s, q, i) => s + q * types[i].length, 0) > capacity) throw new Error('Схема превышает длину трубы.');
+    p.forEach((q, i) => counts[i] += q);
+  }
+  if (counts.some((q, i) => q !== types[i].items.length)) throw new Error('Количество свай в схемах не совпало с заказом.');
+}
+function resultFor(config, types, plan, bound, meta) {
+  const capacity = unit(config.stock); checkPlan(plan, types, capacity);
+  const queues = types.map(t => [...t.items]);
+  const bins = plan.map((p, i) => {
+    const members = p.flatMap((q, j) => queues[j].splice(0, q));
+    const occupied = p.reduce((s, q, j) => s + q * types[j].length, 0);
+    return { number: i + 1, blocks: members.map(m => ({ members: [m], length: m.length })), occupied: mm(occupied), offcut: mm(capacity - occupied) };
+  });
+  const net = types.reduce((s, t) => s + t.length * t.items.length, 0), stockTotal = plan.length * capacity;
+  return { config: structuredClone(config), bins, count: plan.length, lowerBound: bound, optimal: bound === plan.length,
+    net: mm(net), stockTotal: mm(stockTotal), offcut: mm(stockTotal - net), utilization: net / stockTotal * 100,
+    quantity: types.reduce((s, t) => s + t.items.length, 0), ...meta };
+}
+let runtime;
+export async function calculate(config, options = {}, context = {}) {
+  const errors = validate(config); if (errors.length) throw new Error(errors.join('\n'));
+  const c = structuredClone(config), types = prepare(c), capacity = unit(c.stock), began = performance.now();
+  let best = greedy(types, capacity), bound = lowerBound(types, capacity);
+  if (context.previous) {
+    // Only a previous result for this exact immutable order is a valid incumbent.
+    const prev = context.previous;
+    if (JSON.stringify(prev.config) === JSON.stringify(c)) {
+      const index = new Map(types.map((t, i) => [t.length, i]));
+      const plan = prev.bins.map(bin => {
+        const p = types.map(() => 0);
+        for (const block of bin.blocks) for (const member of block.members) p[index.get(unit(member.length))]++;
+        return p;
+      });
+      checkPlan(plan, types, capacity);
+      if (plan.length < best.length) best = plan;
+      if (Number.isInteger(prev.lowerBound) && prev.lowerBound <= best.length) bound = Math.max(bound, prev.lowerBound);
+    }
+  }
+  const make = (reason, extra = {}) => resultFor(c, types, best, bound, { reason, elapsedMs: Math.round(performance.now() - began), ...extra });
+  context.onProgress?.({ result: make('searching') });
+  if (best.length === bound && !options.forceMip) return make('bound');
+  const generated = enumeratePatterns(types, capacity, options);
+  const formulation = generated.complete ? 'patterns' : 'assignment';
+  context.onProgress?.({ phase: 'optimizing', formulation });
+  runtime ??= (context.loadRuntime ?? loadHighs)();
+  const highs = await runtime;
+  const spec = generated.complete ? patternModel(types, generated.patterns, best) : assignmentModel(types, capacity, best, bound);
+  const model = highs.createModel(spec.data);
+  try {
+    model.options.set({ output_flag: false, time_limit: options.timeLimitSeconds ?? 30, mip_rel_gap: 0, mip_abs_gap: 0, random_seed: 3107 });
+    model.setSolution({ colValue: spec.start });
+    let lastEmit = 0;
+    model.run({ [highs.constants.callbackType.mipImprovingSolution](event) {
+      const values = event.data.mip_solution;
+      if (!values) return;
+      const candidate = spec.decode(values); checkPlan(candidate, types, capacity);
+      if (candidate.length < best.length) best = candidate;
+      if (performance.now() - lastEmit > 250) { context.onProgress?.({ result: make('searching') }); lastEmit = performance.now(); }
+    } });
+    if (model.info.get('primal_solution_status') === highs.constants.solutionStatus.feasible) {
+      const candidate = spec.decode(model.getSolution().colValue); checkPlan(candidate, types, capacity);
+      if (candidate.length <= best.length) best = candidate;
+    }
+    const dual = model.info.get('mip_dual_bound');
+    if (Number.isFinite(dual)) bound = Math.max(bound, Math.ceil(dual - 1e-5));
+    if (bound > best.length) throw new Error('Границы оптимизатора не согласуются с проверенным планом.');
+    const status = model.getModelStatus();
+    if (status === highs.constants.modelStatus.optimal) bound = best.length;
+    const reason = bound === best.length ? 'optimal' : status === highs.constants.modelStatus.timeLimit ? 'time-limit' : 'unavailable';
+    return make(reason, { formulation, nodes: Number(model.info.get('mip_node_count')) });
+  } finally { model.dispose(); }
 }

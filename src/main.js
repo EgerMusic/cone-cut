@@ -1,34 +1,226 @@
 import './style.css';
-import { EXAMPLE, validate, pairSaving } from './solver.js';
-const $ = s => document.querySelector(s);
-const fmt = n => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1}).format(n);
-const pipeWord = n => n%10===1 && n%100!==11 ? 'труба' : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 'трубы' : 'труб';
-let result, worker;
-const field = (name,label,value) => `<label class="field"><span>${label}</span><div class="input-wrap"><input name="${name}" type="number" min="${name==='cone'?100:1}" step="0.1" value="${value}"><em>мм</em></div></label>`;
-const row = (r={length:'',quantity:1}) => `<tr class="order-row"><td class="row-number"></td><td><input class="row-length" aria-label="Длина сваи, мм" type="number" min="1" step="0.1" value="${r.length}"></td><td><input class="row-quantity" aria-label="Количество свай" type="number" min="1" max="500" step="1" value="${r.quantity}"></td><td><button type="button" class="remove" aria-label="Удалить позицию">×</button></td></tr>`;
-$('#app').innerHTML=`<main class="workspace"><header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span><div><h1>КОНТУР <span>| Раскрой свай</span></h1><p>Схемы раскроя труб с конусными наконечниками</p></div></div><span class="local-badge">● Локальный расчёт</span></header><div class="intro-tools"><button type="button" id="example">↻ Загрузить пример</button><a href="#results">Перейти к раскроям ↓</a><span>Все размеры в миллиметрах</span></div><nav class="side-nav" aria-label="Разделы калькулятора"><a href="#parameters">⚙ Исходная труба</a><a href="#blanks">≡ Сваи</a><a href="#results">▤ Схемы раскроя</a><button type="button" id="run-side">▦ Рассчитать</button></nav><section class="panel" id="parameters"><div class="panel-heading"><h2><span>⌄</span> Исходная труба и конус</h2><span class="section-number">01</span></div><div class="parameters"><div class="form-grid">${field('stock','Длина исходной трубы',EXAMPLE.stock)}${field('diameter','Наружный диаметр трубы',EXAMPLE.diameter)}${field('cone','Длина одного конуса',EXAMPLE.cone)}</div><div class="rule"><span class="rule-icon">↔</span><div><strong>Конус в конусе</strong><p id="pair-rule"></p></div></div><p class="hint">Исходных труб — сколько потребуется. Ширина реза, зазоры и отступы от торцов не учитываются.</p></div></section><section class="panel" id="blanks"><div class="panel-heading"><h2><span>⌄</span> Сваи для раскроя</h2><span id="order-total" class="section-number"></span></div><p class="table-hint">Каждая длина — отдельная позиция. Вводи длину трубной заготовки сваи до гибки лепестков.</p><div class="table-scroll"><table class="order-table"><thead><tr><th>№</th><th>ДЛИНА СВАИ, ММ <b>*</b></th><th>КОЛИЧЕСТВО, ШТ. <b>*</b></th><th></th></tr></thead><tbody id="rows"></tbody></table></div><button type="button" id="add" class="add-row">＋ Добавить длину сваи</button></section><div id="errors" role="alert"></div><div class="calculate-row"><p>Один заказ → два варианта раскроя</p><button type="button" id="calculate" class="primary">Рассчитать оба варианта <span>▦</span></button></div><section id="results"><div class="results-heading"><h2>Схемы раскроя</h2><span id="result-label">Два режима на одном заказе</span></div><div id="result"><div class="empty"><span>▤</span><h3>Здесь появятся два раскроя</h3><p>Укажи длину исходной трубы и список свай.<br>Сравним «Конус в конусе» и «Друг за другом».</p></div></div></section><footer><strong>КОНТУР</strong><span>Данные заказа обрабатываются в браузере</span></footer></main>`;
-function renumber(){document.querySelectorAll('.row-number').forEach((x,i)=>x.textContent=i+1); updateTotal();}
-function updateTotal(){const n=[...document.querySelectorAll('.row-quantity')].reduce((s,x)=>s+(Number(x.value)||0),0);$('#order-total').textContent=`${n} шт.`;}
-function setRows(rows){$('#rows').innerHTML=rows.map(row).join('');renumber();}
-function updateRule(){const cone=Number($('[name=cone]').value);$('#pair-rule').textContent=Number.isFinite(cone)&&cone>=100?`Один конус: ${fmt(cone)} мм. Два встречных конуса: ${fmt(cone+100)} мм. Экономия на паре: ${fmt(pairSaving({cone}))} мм.`:'Укажи длину конуса от 100 мм.';}
-function read(){const c={};for(const key of ['diameter','cone','stock']){const v=$(`[name=${key}]`).value.trim();c[key]=v?Number(v.replace(',','.')):NaN;}c.rows=[...document.querySelectorAll('.order-row')].map(el=>({length:Number(el.querySelector('.row-length').value),quantity:Number(el.querySelector('.row-quantity').value)}));return c;}
-function groups(bins){const map=new Map();for(const bin of bins){const key=bin.blocks.map(b=>`${b.paired?'P':'S'}:${b.members.map(m=>m.length).sort((a,z)=>a-z).join('+')}`).sort().join('|');if(!map.has(key))map.set(key,{...bin,quantity:0});map.get(key).quantity++;}return [...map.values()];}
-function bar(bin,stock){let html='';for(const b of bin.blocks)html+=`<div class="segment ${b.paired?'pair':''}" style="width:${b.length/stock*100}%" title="${b.members.map(m=>fmt(m.length)+' мм').join(' + ')}; занимает ${fmt(b.length)} мм"><span>${b.members.map(m=>fmt(m.length)).join(' + ')}</span></div>`;if(bin.offcut)html+=`<div class="segment rem" style="width:${bin.offcut/stock*100}%" title="Остаток ${fmt(bin.offcut)} мм"><span>${fmt(bin.offcut)}</span></div>`;return html;}
-function renderMode(key,title){
- const a=result[key],gs=groups(a.bins);
- const reason=a.searchReason==='limit'?'Поиск остановился по лимиту времени или числа проверенных вариантов.':a.searchReason==='pattern-limit'?'Слишком много возможных сочетаний длин для полного перебора за отведённое время.':'Для такого количества разных длин выполнен подбор вариантов без полного перебора.';
- const proof=a.optimal?'<p class="status proved">✓ Минимальное количество труб доказано.</p>':`<details class="status"><summary>ⓘ Найдено ${a.count} ${pipeWord(a.count)}. Минимум пока не доказан — почему?</summary><p>${reason} ${a.count} ${pipeWord(a.count)} — готовый рабочий план. Расчётная нижняя граница — ${a.lowerBound}: меньше точно не хватит, но эта граница сама по себе не является схемой раскроя. Возможность уложиться в ${a.lowerBound}–${a.count-1} труб ещё не исключена.</p></details>`;
- return `<section class="panel mode-result" data-result-mode="${key}"><div class="panel-heading"><h3><span>${key==='paired'?'↔':'⇢'}</span> ${title}</h3><div class="exports"><button type="button" data-export="pdf" data-mode="${key}">↓ PDF</button><button type="button" data-export="excel" data-mode="${key}">↓ Excel</button></div></div><div class="result-body"><div class="summary"><div><small>ТРУБ К ЗАКУПКЕ</small><strong>${a.count}</strong><span>по ${fmt(result.config.stock)} мм</span></div><div><small>ИСПОЛЬЗОВАНО</small><strong>${fmt(a.utilization)}<em>%</em></strong><span>${fmt(a.net)} мм</span></div><div><small>ОСТАТКИ</small><strong>${fmt(a.offcut)}</strong><span>мм на весь заказ</span></div><div><small>ВСТРЕЧНЫХ ПАР</small><strong>${a.pairs}</strong><span>${gs.length} схем раскроя</span></div></div>${proof}<div class="scheme-legend"><span><i class="legend-part"></i> ${key==='paired'?'Сваи / встречные пары':'Сваи последовательно'}</span><span><i class="legend-rem"></i> Остаток</span><span>Размеры на схемах — длины свай</span></div><div class="bin-list">${gs.map((g,i)=>`<article class="bin"><div class="bin-top"><strong>Схема ${i+1} <b>× ${g.quantity} ${pipeWord(g.quantity)}</b></strong><span>Занято ${fmt(g.occupied)} мм / остаток ${fmt(g.offcut)} мм</span></div><div class="bar">${bar(g,result.config.stock)}</div><div class="block-list">${g.blocks.map(b=>`<span>${b.paired?'↔':'⇢'} ${b.members.map(m=>fmt(m.length)).join(' + ')} мм</span>`).join('')}</div></article>`).join('')}</div></div></section>`;
+import { EXAMPLE, validate } from './solver.js';
+import { fmt, groupBins, pipeWord } from './layout.js';
+import { exportExcel, exportPdf } from './report.js';
+
+const $ = selector => document.querySelector(selector);
+let result;
+let worker;
+let incumbent;
+
+const field = (name, label, value, min, max) => `
+  <label class="field">
+    <span>${label}</span>
+    <span class="input-wrap"><input name="${name}" type="number" min="${min}" max="${max}" step="0.1" value="${value}"><span>мм</span></span>
+  </label>`;
+const row = ({length = '', quantity = 1} = {}) => `
+  <tr><td class="row-number"></td>
+    <td><input class="row-length" aria-label="Длина сваи, мм" type="number" min="0.1" step="0.1" value="${length}"></td>
+    <td><input class="row-quantity" aria-label="Количество свай" type="number" min="1" max="500" step="1" value="${quantity}"></td>
+    <td><button type="button" class="remove" aria-label="Удалить позицию">×</button></td>
+  </tr>`;
+
+$('#app').innerHTML = `
+  <header class="hero">
+    <div class="shell">
+      <div class="top">
+        <a href="#" class="brand"><span class="brand-mark" aria-hidden="true"></span>КОНТУР</a>
+        <nav aria-label="Разделы"><a href="#order">Исходные данные</a><a href="#results">Карта раскроя</a></nav>
+      </div>
+      <div class="hero-body">
+        <div class="hero-copy">
+          <h1>Раскрой труб<br>под сваи</h1>
+          <p>Рассчитай, сколько труб закупить, и получи схему резки для всего заказа.</p>
+          <a class="button primary" href="#order">К расчёту</a>
+        </div>
+        <div class="hero-image" aria-hidden="true"></div>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="order" class="section">
+      <div class="section-heading">
+        <h2>Исходные данные</h2>
+        <button type="button" id="example" class="button secondary">Загрузить пример</button>
+      </div>
+      <form id="order-form" novalidate>
+        <fieldset id="order-inputs">
+          <section class="panel material">
+            <h3>Исходная труба</h3>
+            <div class="form-grid">
+              ${field('stock', 'Длина исходной трубы', EXAMPLE.stock, 0.1, 100000)}
+              ${field('diameter', 'Наружный диаметр', EXAMPLE.diameter, 1, 3000)}
+            </div>
+            <p class="muted">Длина трубы в расчёте доступна целиком. Пропил, зазоры и торцовка — 0 мм.</p>
+          </section>
+          <section class="panel order-panel">
+            <div class="panel-heading">
+              <div><h3>Сваи для раскроя</h3><p class="muted">Впиши длины заготовок до гибки и количество каждой длины.</p></div>
+              <span id="order-total" class="total"></span>
+            </div>
+            <table class="order-table"><thead><tr>
+              <th scope="col">№</th><th scope="col">Длина сваи, мм</th><th scope="col">Количество, шт.</th><th scope="col" aria-label="Действия"></th>
+            </tr></thead><tbody id="rows"></tbody></table>
+            <div class="table-footer"><button type="button" id="add" class="button secondary">＋ Добавить позицию</button></div>
+          </section>
+        </fieldset>
+        <div id="errors" role="alert"></div>
+        <div class="actions">
+          <button type="submit" id="calculate" class="button primary">Рассчитать раскрой</button>
+          <button type="button" id="stop" class="button secondary" hidden>Остановить поиск</button>
+          <span id="progress" role="status"></span>
+        </div>
+      </form>
+    </section>
+    <section id="results" class="section" aria-labelledby="results-title">
+      <div class="section-heading"><h2 id="results-title">Карта раскроя</h2><span id="result-label" class="muted"></span></div>
+      <div id="result"><div class="empty">Результат появится после расчёта.</div></div>
+    </section>
+  </main>
+  <footer><div class="shell"><strong>КОНТУР</strong><span>Расчёт выполняется на твоём устройстве</span></div></footer>`;
+
+function updateTotal() {
+  const quantity = [...document.querySelectorAll('.row-quantity')].reduce((sum, input) => sum + (Number(input.value) || 0), 0);
+  $('#order-total').textContent = `${fmt(quantity)} шт.`;
 }
-function draw(){$('#result').innerHTML=renderMode('paired','Конус в конусе')+renderMode('ordinary','Друг за другом');$('#result-label').textContent=`Труба Ø${fmt(result.config.diameter)} · ${fmt(result.config.stock)} мм · конус ${fmt(result.config.cone)} мм`;document.querySelectorAll('[data-export]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await(b.dataset.export==='pdf'?exportPdf(b.dataset.mode):exportExcel(b.dataset.mode));}catch(e){$('#errors').textContent='Не удалось выгрузить файл: '+e.message;}finally{b.disabled=false;}});}
-setRows(EXAMPLE.rows);updateRule();
-$('#example').onclick=()=>{for(const [k,v] of Object.entries(EXAMPLE))if(k!=='rows')$(`[name=${k}]`).value=v;setRows(EXAMPLE.rows);updateRule();$('#errors').textContent='';};
-$('[name=cone]').oninput=updateRule;
-$('#add').onclick=()=>{if(document.querySelectorAll('.order-row').length<50){$('#rows').insertAdjacentHTML('beforeend',row());renumber();}};
-$('#rows').onclick=e=>{if(e.target.closest('.remove')){e.target.closest('.order-row').remove();renumber();}};
-$('#rows').oninput=updateTotal;
-function finish(){worker?.terminate();worker=null;$('#calculate').disabled=false;$('#run-side').disabled=false;$('#calculate').innerHTML='Пересчитать оба варианта <span>▦</span>';}
-$('#calculate').onclick=()=>{const c=read(),errors=validate(c);$('#errors').replaceChildren(...errors.map(text=>{const p=document.createElement('p');p.textContent=text;return p;}));if(errors.length){$('#errors').scrollIntoView({behavior:'smooth',block:'center'});return;}$('#calculate').disabled=true;$('#run-side').disabled=true;$('#calculate').textContent='Подбираю оба раскроя…';worker?.terminate();worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'});worker.onerror=()=>{finish();$('#errors').textContent='Расчёт прервался. Попробуй ещё раз.';};worker.onmessage=({data})=>{finish();if(data.error){$('#errors').textContent=data.error;return;}result=data.result;draw();$('#results').scrollIntoView({behavior:'smooth',block:'start'});};worker.postMessage(c);};
-$('#run-side').onclick=()=>$('#calculate').click();
-async function exportPdf(mode = 'paired') { const { jsPDF } = await import('jspdf'); const doc = new jsPDF({ unit: 'mm', format: 'a4' }), font = await fetch(import.meta.env.BASE_URL + 'fonts/NotoSans-Regular.ttf').then(r => r.arrayBuffer()); const bytes = new Uint8Array(font); let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192)); doc.addFileToVFS('NotoSans.ttf', btoa(binary)); doc.addFont('NotoSans.ttf', 'NotoSans'); doc.setFont('NotoSans'); let y = 16; const line = (s, size = 10) => { doc.setFontSize(size); const lines=doc.splitTextToSize(s,180); for(const text of lines){if(y>280){doc.addPage();y=16;}doc.text(text,15,y);y+=size*.48;}y+=4; }; const a = result[mode]; line('КОНТУР / ПЛАН РАСКРОЯ', 16); line(mode === 'paired' ? 'Режим: конус в конусе' : 'Режим: обычный раскрой'); line(`Труба: ${result.config.diameter} мм; длина ${result.config.stock} мм`); line(`Конус: ${result.config.cone} мм; экономия пары: ${pairSaving(result.config)} мм`); line(`Труб: ${a.count}; использование: ${fmt(a.utilization)}%; остатки: ${fmt(a.offcut)} мм`); line(a.optimal ? 'Минимум труб доказан' : `Найдено ${a.count} труб; нижняя оценка ${a.lowerBound}; оптимальность не доказана.`); for (const [i, g] of groups(a.bins).entries()) { if (y > 240) { doc.addPage(); y = 16; } line(`Схема ${i + 1} · ${g.quantity} труб · занято ${fmt(g.occupied)} мм · остаток ${fmt(g.offcut)} мм`); let x = 15; for (const b of g.blocks) { const w = b.length / result.config.stock * 180; doc.setFillColor(b.paired ? 66 : 72, b.paired ? 145 : 153, b.paired ? 189 : 207); doc.rect(x, y, w, 10, 'F'); if (w > 21) { doc.setTextColor(255); doc.setFontSize(7); doc.text(b.members.map(m => fmt(m.length)).join('+'), x + 2, y + 6, { maxWidth: w - 3 }); } x += w; } doc.setTextColor(30); doc.setDrawColor(150); doc.rect(15, y, 180, 10); y += 16; line(g.blocks.map(b => `${b.paired ? 'Пара' : 'Свая'}: ${b.members.map(m => fmt(m.length)).join(' + ')} мм`).join('  |  '), 7); y += 3; } doc.save(`раскрой-${mode}.pdf`); }
-async function exportExcel(mode = 'paired') { const ExcelJS = (await import('exceljs')).default, wb = new ExcelJS.Workbook(), a = result[mode], c = result.config, s = wb.addWorksheet('Сводка'); wb.creator = 'КОНТУР'; [['План раскроя', mode === 'paired' ? 'Конус в конусе' : 'Обычный'], ['Диаметр, мм', c.diameter], ['Длина конуса, мм', c.cone], ['Труба, мм', c.stock], ['Экономия пары, мм', pairSaving(c)], ['Труб к закупке', a.count], ['Использовано, мм', a.net], ['Использование, %', a.utilization], ['Остатки, мм', a.offcut], ['Пар', a.pairs], ['Оптимальность', a.optimal ? 'Доказана' : `Не доказана; нижняя оценка ${a.lowerBound}`]].forEach(r => s.addRow(r)); s.columns = [{ width: 34 }, { width: 42 }]; s.getRow(1).font = { bold: true, size: 15 }; const sh = wb.addWorksheet('Схемы'); sh.addRow(['Схема', 'Количество труб', 'Блок', 'Тип', 'Заготовка 1, мм', 'Заготовка 2, мм', 'Длина блока, мм', 'Занято, мм / труба', 'Остаток, мм / труба']); groups(a.bins).forEach((g, i) => g.blocks.forEach((b, j) => sh.addRow([i + 1, g.quantity, j + 1, b.paired ? 'Пара' : 'Заготовка', b.members[0].length, b.members[1]?.length ?? '', b.length, j ? '' : g.occupied, j ? '' : g.offcut]))); sh.columns = Array.from({ length: 9 }, () => ({ width: 22 })); sh.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; sh.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF244D43' } }; const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = `раскрой-${mode}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+function renumber() {
+  document.querySelectorAll('.row-number').forEach((cell, i) => cell.textContent = i + 1);
+  $('#add').disabled = $('#rows').rows.length >= 50;
+  updateTotal();
+}
+function setRows(rows) { $('#rows').innerHTML = rows.map(row).join(''); renumber(); }
+function readOrder() {
+  return {
+    stock: $('[name=stock]').valueAsNumber, diameter: $('[name=diameter]').valueAsNumber,
+    rows: [...$('#rows').rows].map(tr => ({
+      length: tr.querySelector('.row-length').valueAsNumber, quantity: tr.querySelector('.row-quantity').valueAsNumber,
+    })),
+  };
+}
+function errors(messages) {
+  $('#errors').replaceChildren(...messages.map(text => { const p = document.createElement('p'); p.textContent = text; return p; }));
+}
+function invalidate() {
+  if (!result) return;
+  result = undefined;
+  $('#result-label').textContent = '';
+  $('#result').innerHTML = '<div class="empty">Исходные данные изменились. Пересчитай раскрой.</div>';
+}
+function renderBar(bin, stock) {
+  const segments = bin.blocks.map(({length}) => `<span class="segment" style="width:${length / stock * 100}%" title="Свая ${fmt(length)} мм">${fmt(length)}</span>`);
+  if (bin.offcut) segments.push(`<span class="segment remainder" style="width:${bin.offcut / stock * 100}%" title="Остаток ${fmt(bin.offcut)} мм">${fmt(bin.offcut)}</span>`);
+  return `<div class="bar" aria-hidden="true">${segments.join('')}</div>`;
+}
+function renderScheme(bin, i, stock) {
+  const parts = new Map();
+  bin.blocks.forEach(({length}) => parts.set(length, (parts.get(length) || 0) + 1));
+  return `<article class="scheme">
+    <div class="scheme-heading"><h3>Схема ${i + 1}</h3><span>× ${bin.quantity} ${pipeWord(bin.quantity)}</span></div>
+    ${renderBar(bin, stock)}
+    <div class="scheme-details">
+      <span>${[...parts].map(([length, quantity]) => `${fmt(length)} мм × ${quantity}`).join(' · ')}</span>
+      <span>Остаток ${fmt(bin.offcut)} мм / труба</span>
+    </div>
+  </article>`;
+}
+function showResult(plan) {
+  result = plan;
+  const {count, config, lowerBound, offcut, optimal, quantity, utilization} = plan;
+  const grouped = groupBins(plan.bins);
+  $('#result-label').textContent = `Труба Ø${fmt(config.diameter)} · ${fmt(config.stock)} мм`;
+  const reason = plan.reason === 'stopped' ? 'Поиск остановлен.' : plan.reason === 'unavailable'
+    ? 'Углублённая оптимизация прервалась. Можно запустить её ещё раз.' : 'Поиск остановился по лимиту времени.';
+  const status = optimal
+    ? '<p class="proof">✓ Минимум труб доказан</p>'
+    : `<div class="proof incomplete"><p>${reason} Найден план на ${count} труб. Доказанная нижняя граница — ${lowerBound}. Минимум пока не доказан.</p><button type="button" class="button secondary" id="deeper">Искать дольше</button></div>`;
+  $('#result').innerHTML = `
+    <div class="metrics">
+      <div><span>Труб к закупке</span><strong>${fmt(count)}</strong><small>по ${fmt(config.stock)} мм</small></div>
+      <div><span>Использование трубы</span><strong>${fmt(utilization)}<sub>%</sub></strong><small>${fmt(plan.net)} мм на сваи</small></div>
+      <div><span>Общий остаток</span><strong>${fmt(offcut)}<sub>мм</sub></strong><small>на весь заказ</small></div>
+      <div><span>В заказе</span><strong>${fmt(quantity)}</strong><small>свай в раскрое</small></div>
+    </div>
+    ${status}
+    <div class="scheme-toolbar"><span>Уникальных схем: ${grouped.length}</span><div class="exports">
+      <button type="button" class="button secondary" id="pdf">Скачать PDF</button>
+      <button type="button" class="button secondary" id="excel">Скачать Excel</button>
+    </div></div>
+    <p id="export-error" role="alert"></p>
+    <div class="schemes">${grouped.map((bin, i) => renderScheme(bin, i, config.stock)).join('')}</div>`;
+  $('#deeper')?.addEventListener('click', () => run(90, plan));
+  for (const [id, save] of [['pdf', exportPdf], ['excel', exportExcel]]) {
+    const button = $('#' + id);
+    button.onclick = async () => {
+      button.disabled = true;
+      const errorBox = $('#export-error');
+      errorBox.textContent = '';
+      try { await save(plan); }
+      catch (error) { errorBox.textContent = 'Не удалось выгрузить файл. ' + error.message; }
+      finally { button.disabled = false; }
+    };
+  }
+}
+function finish(plan, problem) {
+  worker?.terminate();
+  worker = undefined;
+  $('#order-inputs').disabled = $('#example').disabled = $('#calculate').disabled = false;
+  $('#stop').hidden = true;
+  $('#progress').textContent = '';
+  if (plan) { showResult(plan); $('#results').scrollIntoView({ block: 'start' }); }
+  else if (problem) errors([problem]);
+}
+function run(seconds = 30, previous) {
+  if (worker) return;
+  const config = readOrder();
+  const problems = validate(config);
+  errors(problems);
+  if (problems.length) return;
+  incumbent = previous;
+  // Keep the last completed plan visible, but avoid launching competing searches.
+  if ($('#deeper')) $('#deeper').disabled = true;
+  $('#order-inputs').disabled = $('#example').disabled = $('#calculate').disabled = true;
+  $('#stop').hidden = false;
+  $('#progress').textContent = 'Подбираю схему…';
+  const active = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  worker = active;
+  active.onerror = () => {
+    if (worker === active) finish(incumbent && {...incumbent, reason: 'unavailable'}, 'Расчёт прервался. Попробуй ещё раз.');
+  };
+  active.onmessage = ({data}) => {
+    if (worker !== active) return;
+    if (data.progress?.result) {
+      const candidate = data.progress.result;
+      if (!incumbent || candidate.count <= incumbent.count) incumbent = candidate;
+      $('#progress').textContent = `Текущий план — ${incumbent.count} ${pipeWord(incumbent.count)}. Проверяю, можно ли лучше…`;
+    }
+    if (data.result) finish(data.result);
+    if (data.error) finish(incumbent && {...incumbent, reason: 'unavailable'}, data.error);
+  };
+  active.postMessage({ config, options: { timeLimitSeconds: seconds }, previous });
+}
+$('#order-form').onsubmit = event => { event.preventDefault(); run(); };
+$('#order-inputs').oninput = () => { updateTotal(); invalidate(); errors([]); };
+$('#stop').onclick = () => finish(incumbent && {...incumbent, reason: 'stopped'});
+$('#example').onclick = () => {
+  $('[name=stock]').value = EXAMPLE.stock;
+  $('[name=diameter]').value = EXAMPLE.diameter;
+  setRows(EXAMPLE.rows);
+  invalidate();
+  errors([]);
+};
+$('#add').onclick = () => {
+  if ($('#rows').rows.length >= 50) return;
+  $('#rows').insertAdjacentHTML('beforeend', row());
+  renumber();
+  invalidate();
+  $('#rows').lastElementChild.querySelector('.row-length').focus();
+};
+$('#rows').onclick = event => {
+  if (!event.target.closest('.remove')) return;
+  event.target.closest('tr').remove();
+  if (!$('#rows').rows.length) setRows([{}]);
+  else renumber();
+  invalidate();
+  errors([]);
+};
+setRows(EXAMPLE.rows);

@@ -1,55 +1,93 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculate, validate, EXAMPLE, pairSaving } from '../src/solver.js';
-const base = { diameter: 325, thickness: 8, cone: 500, stock: 10000, rows: [{ length: 5000, quantity: 2 }] };
-test('two ordinary blanks fill one pipe', () => { const r = calculate(base); assert.equal(r.ordinary.count, 1); assert.equal(r.ordinary.offcut, 0); assert.equal(r.ordinary.optimal, true); });
-test('500 mm cones use 600 mm together, saving 400 mm', () => { const c = { ...base, rows: [{ length: 5200, quantity: 2 }] }, r = calculate(c); assert.equal(pairSaving(c), 400); assert.equal(r.ordinary.count, 2); assert.equal(r.paired.count, 1); assert.equal(r.paired.bins[0].occupied, 10000); assert.equal(r.paired.pairs, 1); });
-test('no kerf, gap or clamp is charged', () => { const c = { ...base, stock: 12000, rows: [{ length: 5000, quantity: 2 }, { length: 1000, quantity: 1 }] }, r = calculate(c); assert.equal(r.paired.net, 10600); assert.equal(r.paired.offcut, 1400); assert.equal(r.paired.waste, 1400); });
-test('every item occurs once and every pipe fits', () => { const r = calculate(EXAMPLE); for (const mode of [r.ordinary, r.paired]) { assert.equal(mode.bins.flatMap(b => b.blocks.flatMap(x => x.members)).length, 20); for (const b of mode.bins) { assert.ok(b.occupied <= EXAMPLE.stock); assert.ok(b.offcut >= 0); assert.equal(b.occupied + b.offcut, EXAMPLE.stock); } } });
-test('impossible inputs are rejected', () => { assert.ok(validate({ ...base, cone: 99 }).length); assert.ok(validate({ ...base, rows: [{ length: 11000, quantity: 1 }] }).length); assert.ok(validate({ ...base, rows: [{ length: 4000, quantity: 1.5 }] }).length); });
-
-// Independent set-partition oracle: assign individual items directly to pipes.
-// It never preselects pairs or generates the solver's cutting patterns.
-function oracle(lengths, capacity, saving) {
-  let best=lengths.length;
-  const bins=[];
-  function visit(i){
-    if(i===lengths.length){best=Math.min(best,bins.length);return;}
-    const seen=new Set();
-    for(const b of bins){
-      const key=b.sum+','+b.n;if(seen.has(key))continue;seen.add(key);
-      if(b.sum+lengths[i]-Math.floor((b.n+1)/2)*saving<=capacity){b.sum+=lengths[i];b.n++;visit(i+1);b.sum-=lengths[i];b.n--;}
-    }
-    if(bins.length+1<best){bins.push({sum:lengths[i],n:1});visit(i+1);bins.pop();}
+import fs from 'node:fs';
+import { calculate, validate, EXAMPLE } from '../src/solver.js';
+const base = { diameter: 325, stock: 12000, rows: [{ length: 6000, quantity: 2 }] };
+function audit(result) {
+  const expected = result.config.rows.reduce((s, r) => s + r.quantity, 0);
+  const members = result.bins.flatMap(b => b.blocks.flatMap(x => x.members));
+  assert.equal(members.length, expected);
+  assert.equal(new Set(members.map(m => m.id)).size, expected);
+  result.config.rows.forEach((r, i) => assert.equal(members.filter(m => m.row === i + 1).length, r.quantity));
+  for (const bin of result.bins) {
+    const occupied = Math.round(bin.blocks.reduce((s, b) => s + b.length * 10, 0));
+    assert.equal(occupied, Math.round(bin.occupied * 10));
+    assert.ok(bin.offcut >= 0);
+    assert.equal(Math.round((bin.occupied + bin.offcut) * 10), Math.round(result.config.stock * 10));
   }
-  visit(0);return best;
+  assert.ok(result.lowerBound <= result.count);
+  assert.equal(result.optimal, result.lowerBound === result.count);
+  assert.equal(Math.round((result.net + result.offcut) * 10), Math.round(result.stockTotal * 10));
 }
-test('both search methods agree with an independent exhaustive oracle',()=>{
-  let seed=3107;
-  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
-  for(let trial=0;trial<40;trial++){
-    const lengths=Array.from({length:7},()=>Math.floor(2+random()*8)*100);
-    const c={diameter:100,cone:200,stock:1000,rows:lengths.map(length=>({length,quantity:1}))};
-    for(const options of [{},{patternMinItems:0,exactLimit:0}]){
-      const r=calculate(c,options);
-      for(const [key,saving] of [['ordinary',0],['paired',100]]){
-        const expected=oracle(lengths,1000,saving);
-        assert.equal(r[key].count,expected,`${trial}: ${key} ${lengths}`);
-        assert.equal(r[key].optimal,true);
-        assert.ok(r[key].lowerBound<=expected);
-      }
+test('ordinary packing has no cone constraint or savings', async () => {
+  const r = await calculate({ ...base, cone: 9000 });
+  assert.equal(r.count, 1); assert.equal(r.offcut, 0); assert.equal(r.optimal, true); audit(r);
+});
+test('long blanks require separate pipes even when volume bound is lower', async () => {
+  const r = await calculate({ ...base, rows: [{ length: 6100, quantity: 100 }] });
+  assert.equal(r.count, 100); assert.equal(r.lowerBound, 100); audit(r);
+});
+test('invalid and incomplete inputs are rejected', async () => {
+  for (const c of [null, {}, { ...base, stock: NaN }, { ...base, rows: [] }, { ...base, rows: [null] },
+    { ...base, rows: [{ length: 12000.1, quantity: 1 }] }, { ...base, rows: [{ length: 5, quantity: 1.5 }] },
+    { ...base, rows: [{ length: 5.55, quantity: 1 }] }]) {
+    assert.ok(validate(c).length); await assert.rejects(() => calculate(c));
+  }
+});
+test('tenths of a millimetre fit exactly and 0.1 overflow does not fit', async () => {
+  const r = await calculate({ ...base, stock: 1000, rows: [{ length: 666.6, quantity: 3 }, { length: 333.4, quantity: 3 }] });
+  assert.equal(r.count, 3); assert.equal(r.offcut, 0); audit(r);
+  const overflow = await calculate({ ...base, stock: 1000, rows: [{ length: 500.1, quantity: 2 }] });
+  assert.equal(overflow.count, 2); audit(overflow);
+});
+const benchmark = JSON.parse(fs.readFileSync(new URL('./fixtures/smartcut.json', import.meta.url), 'utf8'));
+for (const example of benchmark.cases) test(`not worse than measured SmartCut: ${example.id}`, async () => {
+  const r = await calculate({ diameter: 325, stock: example.stock, rows: example.rows });
+  assert.ok(r.count <= example.smartcut, `${r.count} > SmartCut ${example.smartcut}`);
+  assert.equal(r.optimal, true); audit(r);
+});
+// Independent exhaustive assignment of individual pieces to bins.
+function oracle(lengths, capacity) {
+  let best = lengths.length; const used = [];
+  function visit(i) {
+    if (i === lengths.length) { best = Math.min(best, used.length); return; }
+    const seen = new Set();
+    for (let j = 0; j < used.length; j++) if (!seen.has(used[j]) && used[j] + lengths[i] <= capacity) {
+      seen.add(used[j]); used[j] += lengths[i]; visit(i + 1); used[j] -= lengths[i];
+    }
+    if (used.length + 1 < best) { used.push(lengths[i]); visit(i + 1); used.pop(); }
+  }
+  visit(0); return best;
+}
+test('both complete formulations match an independent oracle on randomized orders', async () => {
+  let seed = 23;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  for (let k = 0; k < 40; k++) {
+    const lengths = Array.from({ length: 8 }, () => Math.floor(1 + random() * 9) * 100);
+    const c = { diameter: 100, stock: 1000, rows: lengths.map(length => ({ length, quantity: 1 })) };
+    for (const patternLimit of [30000, 0]) {
+      const r = await calculate(c, { forceMip: true, patternLimit });
+      assert.equal(r.count, oracle(lengths, 1000), `${lengths}; ${r.formulation}`);
+      assert.equal(r.optimal, true); audit(r);
     }
   }
 });
-test('repeated large order preserves every quantity and all capacity balances',()=>{
-  const c={...EXAMPLE,rows:[{length:6100,quantity:100},{length:4200,quantity:100},{length:3000,quantity:100}]};
-  const r=calculate(c);
-  for(const key of ['ordinary','paired']){
-    const a=r[key];assert.ok(a.lowerBound<=a.count);
-    const members=a.bins.flatMap(b=>b.blocks.flatMap(x=>x.members));
-    assert.equal(new Set(members.map(m=>m.id)).size,300);
-    for(const row of c.rows)assert.equal(members.filter(m=>m.length===row.length).length,row.quantity);
-    for(const bin of a.bins){assert.ok(bin.offcut>=0);assert.equal(bin.occupied+bin.offcut,c.stock);}
-    assert.equal(a.stockTotal,a.net+a.offcut);
-  }
+test('a repeated order above the former 32-item limit gets a proven optimum', async () => {
+  const r = await calculate({ ...base, rows: [{ length: 6100, quantity: 100 }, { length: 4200, quantity: 100 }, { length: 3000, quantity: 100 }] });
+  assert.equal(r.count, 125); assert.equal(r.optimal, true); audit(r);
+});
+test('a time-limited run keeps a valid incumbent and does not claim an unsupported optimum', async () => {
+  const r = await calculate(EXAMPLE, { forceMip: true, timeLimitSeconds: 0 });
+  audit(r);
+  assert.equal(r.count, 9);
+  assert.equal(r.reason, 'time-limit');
+  assert.equal(r.optimal, false);
+  const improved = await calculate(EXAMPLE, {}, { previous: r });
+  audit(improved);
+  assert.equal(improved.count, 9);
+  assert.equal(improved.optimal, true);
+});
+test('duplicate lengths and odd quantities retain original order row identities', async () => {
+  const r = await calculate({ ...base, rows: [{ length: 3000, quantity: 3 }, { length: 3000, quantity: 4 }, { length: 2000, quantity: 5 }] });
+  audit(r);
 });

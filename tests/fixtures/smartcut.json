@@ -1,0 +1,112 @@
+{
+  "checkedAt": "2026-11-29",
+  "url": "https://smartcut.pro/ru/",
+  "edition": "Публичная версия, без PRO",
+  "settings": {
+    "optimizationLevel": 20,
+    "kerf": 0,
+    "trimming": 0,
+    "unlimitedStock": true
+  },
+  "cases": [
+    {
+      "id": "example-20",
+      "stock": 12000,
+      "rows": [
+        {
+          "length": 6100,
+          "quantity": 8
+        },
+        {
+          "length": 4200,
+          "quantity": 6
+        },
+        {
+          "length": 3000,
+          "quantity": 6
+        }
+      ],
+      "smartcut": 9
+    },
+    {
+      "id": "repeated-300",
+      "stock": 12000,
+      "rows": [
+        {
+          "length": 6100,
+          "quantity": 100
+        },
+        {
+          "length": 4200,
+          "quantity": 100
+        },
+        {
+          "length": 3000,
+          "quantity": 100
+        }
+      ],
+      "smartcut": 125
+    },
+    {
+      "id": "smartcut-faq",
+      "stock": 6000,
+      "rows": [
+        {
+          "length": 1200,
+          "quantity": 23
+        },
+        {
+          "length": 2300,
+          "quantity": 12
+        },
+        {
+          "length": 3000,
+          "quantity": 6
+        },
+        {
+          "length": 800,
+          "quantity": 17
+        }
+      ],
+      "smartcut": 15
+    },
+    {
+      "id": "greedy-trap",
+      "stock": 10000,
+      "rows": [
+        {
+          "length": 6000,
+          "quantity": 1
+        },
+        {
+          "length": 5000,
+          "quantity": 1
+        },
+        {
+          "length": 3000,
+          "quantity": 1
+        },
+        {
+          "length": 2000,
+          "quantity": 3
+        }
+      ],
+      "smartcut": 2
+    },
+    {
+      "id": "decimal-exact",
+      "stock": 1000,
+      "rows": [
+        {
+          "length": 666.6,
+          "quantity": 3
+        },
+        {
+          "length": 333.4,
+          "quantity": 3
+        }
+      ],
+      "smartcut": 3
+    }
+  ]
+}
