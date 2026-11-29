@@ -91,3 +91,20 @@ test('duplicate lengths and odd quantities retain original order row identities'
   const r = await calculate({ ...base, rows: [{ length: 3000, quantity: 3 }, { length: 3000, quantity: 4 }, { length: 2000, quantity: 5 }] });
   audit(r);
 });
+test('5000 pieces at the order limit can be assigned and validated', async () => {
+  const c = { ...base, rows: [{ length: 7200, quantity: 2500 }, { length: 4800, quantity: 2500 }] };
+  const r = await calculate(c);
+  assert.equal(r.count, 2500);
+  assert.equal(r.optimal, true);
+  assert.equal(r.offcut, 0);
+  audit(r);
+  assert.ok(validate({ ...c, rows: [...c.rows, { length: 1, quantity: 1 }] }).some(e => e.includes('5000')));
+});
+test('a restricted set of patterns cannot falsely prove the minimum', async () => {
+  const r = await calculate(EXAMPLE, { patternLimit: 0, assignmentColumnLimit: 0 });
+  audit(r);
+  assert.equal(r.count, 9);
+  assert.equal(r.lowerBound, 8);
+  assert.equal(r.optimal, false);
+  assert.equal(r.reason, 'model-limit');
+});

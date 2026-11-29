@@ -1,4 +1,5 @@
 import loadHighs from 'highs';
+import { MAX_PILES, MAX_POSITIONS } from './order-input.js';
 
 // Store lengths as integer tenths of a millimetre, including all capacity checks.
 const unit = n => Math.round(n * 10);
@@ -14,19 +15,19 @@ export function validate(c) {
     if (!Number.isFinite(n) || n < min || n > max || Math.abs(n * 10 - unit(n)) > 1e-6)
       errors.push(`${label}: от ${min} до ${max} мм, точность до 0,1 мм.`);
   }
-  if (!Array.isArray(c.rows) || !c.rows.length || c.rows.length > 50)
-    errors.push('Добавь от 1 до 50 позиций свай.');
+  if (!Array.isArray(c.rows) || !c.rows.length || c.rows.length > MAX_POSITIONS)
+    errors.push(`Добавь от 1 до ${MAX_POSITIONS} позиций свай.`);
   let quantity = 0;
   for (const [i, row] of (Array.isArray(c.rows) ? c.rows : []).entries()) {
     const r = row ?? {};
     if (!Number.isFinite(r.length) || r.length <= 0 || Math.abs(r.length * 10 - unit(r.length)) > 1e-6)
       errors.push(`Позиция ${i + 1}: нужна положительная длина с точностью до 0,1 мм.`);
     if (r.length > c.stock) errors.push(`Позиция ${i + 1}: свая длиннее исходной трубы.`);
-    if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > 500)
-      errors.push(`Позиция ${i + 1}: количество — целое число от 1 до 500.`);
+    if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > MAX_PILES)
+      errors.push(`Позиция ${i + 1}: количество — целое число от 1 до ${MAX_PILES}.`);
     quantity += r.quantity;
   }
-  if (quantity > 500) errors.push('В одном заказе поддерживается до 500 свай. Число труб к закупке не ограничивается.');
+  if (quantity > MAX_PILES) errors.push(`В одном заказе поддерживается до ${MAX_PILES} свай.`);
   return errors;
 }
 
@@ -39,12 +40,13 @@ function prepare(c) {
   });
   return [...types.values()].sort((a, b) => b.length - a.length);
 }
-function greedy(types, capacity) {
+function greedy(types, capacity, bound) {
   const items = types.flatMap((t, i) => t.items.map(() => ({ type: i, length: t.length })));
   let best;
   let seed = 3107;
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
-  for (let attempt = 0; attempt < 64; attempt++) {
+  const attempts = items.length > 2000 ? 8 : items.length > 500 ? 24 : 64;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const ordered = [...items];
     if (attempt > 1) for (let i = ordered.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1)); [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
@@ -60,6 +62,7 @@ function greedy(types, capacity) {
       bins[pick].free -= item.length; bins[pick].counts[item.type]++;
     }
     if (!best || bins.length < best.length) best = bins;
+    if (best.length === bound) break;
   }
   return best.map(b => b.counts);
 }
@@ -190,7 +193,7 @@ let runtime;
 export async function calculate(config, options = {}, context = {}) {
   const errors = validate(config); if (errors.length) throw new Error(errors.join('\n'));
   const c = structuredClone(config), types = prepare(c), capacity = unit(c.stock), began = performance.now();
-  let best = greedy(types, capacity), bound = lowerBound(types, capacity);
+  let bound = lowerBound(types, capacity), best = greedy(types, capacity, bound);
   if (context.previous) {
     // Only a previous result for this exact immutable order is a valid incumbent.
     const prev = context.previous;
@@ -209,12 +212,18 @@ export async function calculate(config, options = {}, context = {}) {
   const make = (reason, extra = {}) => resultFor(c, types, best, bound, { reason, elapsedMs: Math.round(performance.now() - began), ...extra });
   context.onProgress?.({ result: make('searching') });
   if (best.length === bound && !options.forceMip) return make('bound');
-  const generated = enumeratePatterns(types, capacity, options);
-  const formulation = generated.complete ? 'patterns' : 'assignment';
+  const extended = options.timeLimitSeconds >= 90;
+  const generated = enumeratePatterns(types, capacity, extended
+    ? { patternTimeMs: 2500, patternVisitLimit: 800000, ...options }
+    : options);
+  // Very large assignment models would grow with the product of lengths and tubes.
+  // An incomplete pattern model may improve the plan but cannot prove its minimum.
+  const formulation = generated.complete ? 'patterns'
+    : best.length * (types.length + 1) <= (options.assignmentColumnLimit ?? 60000) ? 'assignment' : 'restricted-patterns';
   context.onProgress?.({ phase: 'optimizing', formulation });
   runtime ??= (context.loadRuntime ?? loadHighs)();
   const highs = await runtime;
-  const spec = generated.complete ? patternModel(types, generated.patterns, best) : assignmentModel(types, capacity, best, bound);
+  const spec = formulation === 'assignment' ? assignmentModel(types, capacity, best, bound) : patternModel(types, generated.patterns, best);
   const model = highs.createModel(spec.data);
   try {
     model.options.set({ output_flag: false, time_limit: options.timeLimitSeconds ?? 30, mip_rel_gap: 0, mip_abs_gap: 0, random_seed: 3107 });
@@ -231,12 +240,15 @@ export async function calculate(config, options = {}, context = {}) {
       const candidate = spec.decode(model.getSolution().colValue); checkPlan(candidate, types, capacity);
       if (candidate.length <= best.length) best = candidate;
     }
-    const dual = model.info.get('mip_dual_bound');
-    if (Number.isFinite(dual)) bound = Math.max(bound, Math.ceil(dual - 1e-5));
+    if (formulation !== 'restricted-patterns') {
+      const dual = model.info.get('mip_dual_bound');
+      if (Number.isFinite(dual)) bound = Math.max(bound, Math.ceil(dual - 1e-5));
+      if (model.getModelStatus() === highs.constants.modelStatus.optimal) bound = best.length;
+    }
     if (bound > best.length) throw new Error('Границы оптимизатора не согласуются с проверенным планом.');
     const status = model.getModelStatus();
-    if (status === highs.constants.modelStatus.optimal) bound = best.length;
-    const reason = bound === best.length ? 'optimal' : status === highs.constants.modelStatus.timeLimit ? 'time-limit' : 'unavailable';
+    const reason = bound === best.length ? 'optimal' : formulation === 'restricted-patterns' ? 'model-limit'
+      : status === highs.constants.modelStatus.timeLimit ? 'time-limit' : 'unavailable';
     return make(reason, { formulation, nodes: Number(model.info.get('mip_node_count')) });
   } finally { model.dispose(); }
 }
