@@ -7,13 +7,14 @@ const $ = selector => document.querySelector(selector);
 let result;
 let worker;
 let incumbent;
+const MAX_POSITIONS = 50;
 
 const field = (name, label, value, min, max) => `
   <label class="field">
     <span>${label}</span>
     <span class="input-wrap"><input name="${name}" type="number" min="${min}" max="${max}" step="0.1" value="${value}"><span>мм</span></span>
   </label>`;
-const row = ({length = '', quantity = 1} = {}) => `
+const row = ({length = '', quantity = ''} = {}) => `
   <tr><td class="row-number"></td>
     <td><input class="row-length" aria-label="Длина сваи, мм" type="number" min="0.1" step="0.1" value="${length}"></td>
     <td><input class="row-quantity" aria-label="Количество свай" type="number" min="1" max="500" step="1" value="${quantity}"></td>
@@ -85,14 +86,32 @@ function updateTotal() {
 }
 function renumber() {
   document.querySelectorAll('.row-number').forEach((cell, i) => cell.textContent = i + 1);
-  $('#add').disabled = $('#rows').rows.length >= 50;
+  $('#add').disabled = $('#rows').rows.length >= MAX_POSITIONS;
   updateTotal();
 }
-function setRows(rows) { $('#rows').innerHTML = rows.map(row).join(''); renumber(); }
+function appendBlankRow() {
+  $('#rows').insertAdjacentHTML('beforeend', row());
+  renumber();
+}
+function ensureBlankRow() {
+  const table = $('#rows');
+  const lastLength = table.lastElementChild?.querySelector('.row-length');
+  if (table.rows.length < MAX_POSITIONS && (!lastLength || lastLength.valueAsNumber > 0)) appendBlankRow();
+}
+function setRows(rows) {
+  $('#rows').innerHTML = rows.map(row).join('');
+  ensureBlankRow();
+  renumber();
+}
+function isBlankRow(tr) {
+  return [...tr.querySelectorAll('input')].every(input => input.value === '' && !input.validity.badInput);
+}
 function readOrder() {
+  const rows = [...$('#rows').rows];
+  while (rows.length && isBlankRow(rows.at(-1))) rows.pop();
   return {
     stock: $('[name=stock]').valueAsNumber, diameter: $('[name=diameter]').valueAsNumber,
-    rows: [...$('#rows').rows].map(tr => ({
+    rows: rows.map(tr => ({
       length: tr.querySelector('.row-length').valueAsNumber, quantity: tr.querySelector('.row-quantity').valueAsNumber,
     })),
   };
@@ -199,7 +218,20 @@ function run(seconds = 30, previous) {
   active.postMessage({ config, options: { timeLimitSeconds: seconds }, previous });
 }
 $('#order-form').onsubmit = event => { event.preventDefault(); run(); };
-$('#order-inputs').oninput = () => { updateTotal(); invalidate(); errors([]); };
+$('#order-inputs').oninput = event => {
+  if (event.target.matches('.row-length')) ensureBlankRow();
+  updateTotal();
+  invalidate();
+  errors([]);
+};
+$('#rows').onkeydown = event => {
+  if (event.key !== 'Tab' || event.shiftKey || !event.target.matches('.row-quantity')) return;
+  // Keep keyboard entry in the data cells. Delete is still reachable via Shift+Tab.
+  const nextLength = event.target.closest('tr').nextElementSibling?.querySelector('.row-length');
+  if (!nextLength) return;
+  event.preventDefault();
+  nextLength.focus();
+};
 $('#stop').onclick = () => finish(incumbent && {...incumbent, reason: 'stopped'});
 $('#example').onclick = () => {
   $('[name=stock]').value = EXAMPLE.stock;
@@ -209,18 +241,19 @@ $('#example').onclick = () => {
   errors([]);
 };
 $('#add').onclick = () => {
-  if ($('#rows').rows.length >= 50) return;
-  $('#rows').insertAdjacentHTML('beforeend', row());
-  renumber();
-  invalidate();
+  ensureBlankRow();
   $('#rows').lastElementChild.querySelector('.row-length').focus();
 };
 $('#rows').onclick = event => {
   if (!event.target.closest('.remove')) return;
-  event.target.closest('tr').remove();
-  if (!$('#rows').rows.length) setRows([{}]);
-  else renumber();
-  invalidate();
+  const entry = event.target.closest('tr');
+  const changesOrder = !isBlankRow(entry) || Boolean(entry.nextElementSibling);
+  const next = entry.nextElementSibling;
+  entry.remove();
+  ensureBlankRow();
+  renumber();
+  if (changesOrder) invalidate();
+  (next || $('#rows').lastElementChild).querySelector('.row-length').focus();
   errors([]);
 };
 setRows(EXAMPLE.rows);
