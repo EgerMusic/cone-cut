@@ -1,5 +1,7 @@
-import { fmt, groupBins, pipeWord } from './layout.js';
-import { pileParts } from './plates.js';
+import { fmt, fmtDuration, fmtMeasure, groupBins, pipeWord } from './layout.js';
+import { FIRST_PART, pileParts } from './plates.js';
+import { CUTTING_NORMS } from './cutting-labor.js';
+import { cutPositions } from './cut-lengths.js';
 
 export async function exportPdf(result) {
   const { jsPDF } = await import('jspdf');
@@ -22,36 +24,78 @@ export async function exportPdf(result) {
     y += 4;
   };
   const plates = result.plates;
-  const title = plates ? 'СОСТАВНЫЕ СВАИ И ПЛАСТИНЫ' : 'ОБЫЧНЫЙ РАСКРОЙ';
+  const {labor} = result;
+  const title = result.byLength ? 'РАСКРОЙ ПО ДЛИНАМ' : plates ? 'СОСТАВНЫЕ СВАИ И ПЛАСТИНЫ' : 'ОБЫЧНЫЙ РАСКРОЙ';
   line(`КОНТУР / ${title}`, 16);
-  line(`Исходная труба: ${fmt(result.config.stock)} мм; диаметр: ${fmt(result.config.diameter)} мм`);
+  line(`Труба под раскрой — ${fmt(result.config.stock)} мм. Диаметр — ${fmt(result.config.diameter)} мм.`);
   line(`Труб к закупке${plates ? ' под сваи' : ''}: ${fmt(result.count)}. Свай: ${fmt(result.quantity)} шт.`);
+  if (result.uncutCount) {
+    line(`Целые секции — ${fmt(result.uncutCount)} шт. по ${fmt(FIRST_PART)} мм. Под раскрой — ${fmt(result.bins.length)} шт. по ${fmt(result.config.stock)} мм.`);
+  }
   line(`Использование: ${fmt(result.utilization)}%; использовано: ${fmt(result.net)} мм`);
-  line(`Остатки${plates ? ' до пластин' : ''}: ${fmt(result.offcut)} мм. Пропил, зазоры и торцовка для свай: 0 мм.`);
-  line(result.optimal ? 'Минимум труб доказан.' : `Найденный план: ${result.count} труб. Доказанная нижняя граница: ${result.lowerBound}. Минимум пока не доказан.`, 9);
+  line(`Остаток${plates ? ' до пластин' : ''} — ${fmt(result.offcut)} мм. Зазор между заготовками — ${fmt(result.pileGap)} мм, всего в зазорах ${fmt(result.gapTotal)} мм.`);
+  if (result.byLength) line('Полные серии режутся отдельно. Совмещаются только неполные серии, которые помещаются вместе.', 9);
+  else line(result.optimal ? 'Минимум труб доказан.' : `Найденный план: ${result.count} труб. Доказанная нижняя граница: ${result.lowerBound}. Минимум пока не доказан.`, 9);
+  line(`Труб со смешанными длинами — ${fmt(result.mixedCount)}.`, 9);
   if (plates) {
-    line(`Заготовок: ${fmt(result.pieceCount)}. Стыков: ${fmt(plates.joints)}. Пластина: ${fmt(plates.bandLength)} × ${fmt(plates.width)} мм.`);
+    line(`Заготовок в раскрое — ${fmt(result.quantity)}. Стыков — ${fmt(plates.joints)}. Размер пластины — ${fmt(plates.bandLength)} × ${fmt(plates.width)} мм.`);
     line(`На стык: ${fmt(plates.perJoint)} шт. На отрезок: до ${fmt(plates.perBand)} шт. Зазоры: ${plates.circumferentialGap} мм по окружности, ${plates.axialGap} мм вдоль между отрезками.`);
     line(`Пластин нужно: ${fmt(plates.required)}. Из остатков: ${fmt(plates.made)}. Дефицит: ${fmt(plates.shortage)}. Свободный остаток по длине: ${fmt(plates.remaining)} мм.`);
     for (const [i, row] of result.config.rows.entries()) {
       const parts = pileParts(row.length);
-      if (parts.length === 2) line(`Позиция ${i + 1}: ${fmt(row.length)} мм × ${fmt(row.quantity)} шт., части ${parts.map(fmt).join(' + ')} мм.`, 9);
+      if (parts.length === 2) line(`Позиция ${i + 1}. ${fmt(row.length)} мм × ${fmt(row.quantity)} шт. Целая секция ${fmt(parts[0])} мм, в раскрое ${fmt(parts[1])} мм.`, 9);
     }
   }
-  for (const [i, g] of groupBins(result.bins).entries()) {
+  const painting = result.painting;
+  if (painting) {
+    const {shot} = painting;
+    if (y > 235) { doc.addPage(); y = 17; }
+    line('ПОКРАСКА', 13);
+    line(`${painting.name}, ${fmt(painting.thickness)} мкм, группа ${painting.group}, норма ${fmtMeasure(painting.rate)} кг/м².`);
+    line(`Краска на заказ — ${fmtMeasure(painting.kg)} кг на ${fmtMeasure(painting.area)} м².`);
+    line(`Дробь на заказ — ${fmtMeasure(shot.kg)} кг на ${fmtMeasure(shot.area)} м². Норма ${fmtMeasure(shot.rate)} кг/м² по полной длине всех свай.`);
+    if (y > 252) { doc.addPage(); y = 17; }
+    line('Расход краски по позициям', 11);
+    for (const p of painting.positions) {
+      line(`Позиция ${p.position}. Длина окраски ${fmt(p.length)} мм, ${fmt(p.quantity)} шт. На сваю ${fmtMeasure(p.areaPerPile)} м² и ${fmtMeasure(p.kgPerPile)} кг. На позицию ${fmtMeasure(p.area)} м² и ${fmtMeasure(p.kg)} кг.`, 9);
+    }
+    if (y > 252) { doc.addPage(); y = 17; }
+    line('Расход дроби по позициям', 11);
+    for (const p of shot.positions) {
+      line(`Позиция ${p.position}. Длина сваи ${fmt(p.length)} мм, ${fmt(p.quantity)} шт. Дроби на сваю ${fmtMeasure(p.kgPerPile)} кг, на позицию ${fmtMeasure(p.kg)} кг.`, 9);
+    }
+  }
+  if (labor) {
+    if (y > 235) { doc.addPage(); y = 17; }
+    line('ТРУДОЁМКОСТЬ ПОРЕЗКИ', 13);
+    line(`На весь заказ по нормам — ${fmtDuration(labor.minutes)}.`);
+    const {deliveryMinutes, loadingMinutes, craneMinutes, cutSpeed} = CUTTING_NORMS;
+    line(`Длина реза наконечника — ${fmtMeasure(labor.tipCutLength)} мм. Скорость резки — ${fmt(cutSpeed)} мм/мин. Рез — ${fmtDuration(labor.cutMinutes)} на сваю, кран — ${fmt(craneMinutes)} мин на сваю.`, 9);
+    line(`Подача и установка — ${fmt(deliveryMinutes + loadingMinutes)} мин, разделённых на вместимость трубы для одной длины. Для составных свай учитывается короткая часть.`, 9);
+    for (const p of labor.positions) {
+      const cutLabel = p.cutLength < p.length ? ` В раскрое ${fmt(p.cutLength)} мм.` : '';
+      line(`${fmt(p.length)} мм × ${fmt(p.quantity)} шт.${cutLabel} На трубу — ${fmt(p.piecesPerPipe)} шт. Подача и установка — ${fmtDuration(p.setupMinutes)} на сваю. Норма на сваю — ${fmtDuration(p.minutesPerPile)}, на партию — ${fmtDuration(p.minutes)}.`, 9);
+    }
+  }
+  for (const [i, g] of groupBins(result.bins, result.byLength).entries()) {
     if (y > 235) { doc.addPage(); y = 17; }
     line(`Схема ${i + 1} / ${fmt(g.quantity)} ${pipeWord(g.quantity)}`, 11);
     const cut = g.plateCut;
     const remaining = cut?.remaining ?? g.offcut;
-    line(`На сваи: ${fmt(g.occupied)} мм; свободный остаток: ${fmt(remaining)} мм на трубу`, 9);
-    let x = 15;
-    for (const [j, block] of g.blocks.entries()) {
-      const width = block.length / result.config.stock * 180;
+    line(`Занято с зазорами — ${fmt(g.occupied)} мм. Зазоры — ${fmt(g.gapLength)} мм. Свободный остаток — ${fmt(remaining)} мм на трубу.`, 9);
+    const scale = 180 / result.config.stock;
+    for (const [j, {block, start}] of cutPositions(g.blocks).entries()) {
+      const x = 15 + start * scale, width = block.length * scale;
+      if (j) {
+        const gapWidth = result.pileGap * scale;
+        doc.setFillColor(247, 209, 151);
+        doc.rect(x - gapWidth, y, gapWidth, 11, 'F');
+      }
       doc.setFillColor(...(j % 2 ? [107, 116, 129] : [53, 61, 74]));
       doc.rect(x, y, width, 11, 'F');
       if (width > 14) { doc.setTextColor(255); doc.setFontSize(7); doc.text(fmt(block.length), x + width / 2, y + 7, { align: 'center', maxWidth: width - 2 }); }
-      x += width;
     }
+    let x = 15 + g.occupied * scale;
     if (cut) {
       const width = cut.reserved / result.config.stock * 180;
       doc.setFillColor(137, 81, 30); doc.rect(x, y, width, 11, 'F'); x += width;
@@ -67,39 +111,66 @@ export async function exportPdf(result) {
   }
   doc.save('КОНТУР-раскрой.pdf');
 }
+function addConsumptionRows(sheet, title, consumption, lengthLabel) {
+  sheet.addRow([title]).font = { bold: true };
+  const header = sheet.addRow(['Позиция', `${lengthLabel}, мм`, 'Свай, шт.', 'Площадь на сваю, м²', 'Расход на сваю, кг', 'Площадь на позицию, м²', 'Расход на позицию, кг']);
+  header.font = { bold: true };
+  header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9EBEE' } };
+  for (const p of consumption.positions)
+    sheet.addRow([p.position, p.length, p.quantity, p.areaPerPile, p.kgPerPile, p.area, p.kg]);
+  sheet.addRow(['Итого', null, null, null, null, consumption.area, consumption.kg]).font = { bold: true };
+}
 export async function exportExcel(result) {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook(); wb.creator = 'КОНТУР';
-  const plates = result.plates;
+  const {plates, painting, labor} = result;
   const summary = wb.addWorksheet('Сводка');
-  [['Режим', plates ? 'Раскрой составных свай' : 'Обычный раскрой'], ['Исходная труба, мм', result.config.stock], ['Диаметр, мм', result.config.diameter],
+  const mode = result.byLength ? 'По длинам' : plates ? 'Раскрой составных свай' : 'Обычный раскрой';
+  [['Режим', mode], ['Исходная труба, мм', result.config.stock], ['Диаметр, мм', result.config.diameter],
     ['Труб к закупке', result.count], ['Свай, шт.', result.quantity], ['Закупленная длина, мм', result.stockTotal],
     ['Использовано, мм', result.net], ['Использование, %', result.utilization], ['Остатки, мм', result.offcut],
-    ['Пропил / зазоры / торцовка свай, мм', 0], ['Доказанная нижняя граница, труб', result.lowerBound],
-    ['Минимум труб', result.optimal ? 'Доказан' : 'Пока не доказан']].forEach(row => summary.addRow(row));
+    ['Пропил / торцовка свай, мм', 0], ['Зазор между заготовками, мм', result.pileGap], ['Всего в зазорах, мм', result.gapTotal],
+    ['Труб со смешанными длинами', result.mixedCount]].forEach(row => summary.addRow(row));
+  if (!result.byLength) {
+    summary.addRow(['Доказанная нижняя граница, труб', result.lowerBound]);
+    summary.addRow(['Минимум труб', result.optimal ? 'Доказан' : 'Пока не доказан']);
+  }
   if (plates) [
-    ['Заготовок, шт.', result.pieceCount], ['Стыков, шт.', plates.joints], ['Пластин требуется, шт.', plates.required],
+    ['Целых секций 12 000 мм, шт.', result.uncutCount], ['Труб под раскрой, шт.', result.bins.length],
+    ['Заготовок в раскрое, шт.', result.quantity], ['Стыков, шт.', plates.joints], ['Пластин требуется, шт.', plates.required],
     ['Пластин из остатков, шт.', plates.made], ['Дефицит пластин, шт.', plates.shortage],
     ['Длина пластины вдоль трубы, мм', plates.bandLength], ['Ширина пластины по дуге, мм', plates.width],
     ['Пластин на стык, шт.', plates.perJoint], ['Пластин на отрезке, шт.', plates.perBand],
     ['Промежуток по окружности, мм', plates.circumferentialGap], ['Между отрезками под пластины, мм', plates.axialGap],
     ['Отведено под пластины, мм', plates.reserved], ['Свободный остаток после пластин, мм', plates.remaining],
   ].forEach(row => summary.addRow(row));
+  if (painting) [
+    ['Материал покрытия', painting.name], ['Толщина покрытия, мкм', painting.thickness], ['Группа диаметра для окраски', painting.group],
+    ['Норма расхода, кг/м²', painting.rate], ['Общая площадь окраски, м²', painting.area], ['Расход покрытия на заказ, кг', painting.kg],
+    ['Норма расхода дроби, кг/м²', painting.shot.rate], ['Площадь очистки, м²', painting.shot.area], ['Расход дроби на заказ, кг', painting.shot.kg],
+  ].forEach(row => summary.addRow(row));
+  if (labor) {
+    summary.addRow(['Длина реза наконечника, мм', labor.tipCutLength]);
+    summary.addRow(['Трудоёмкость порезки по нормам, мин', labor.minutes]).getCell(2).numFmt = '0.000';
+  }
   summary.columns = [{ width: 43 }, { width: 32 }];
-  const order = wb.addWorksheet('Заказ'); order.addRow(['Позиция', 'Длина сваи, мм', 'Количество, шт.', 'Часть 1, мм', 'Часть 2, мм', 'Стыков, шт.', 'Пластин, шт.']);
+  const order = wb.addWorksheet('Заказ');
+  order.addRow(['Позиция', 'Длина сваи, мм', 'Количество, шт.', 'Целая секция, мм', 'Заготовка в раскрое, мм', 'Стыков, шт.', 'Пластин, шт.']);
   result.config.rows.forEach((r, i) => {
     const [first, second] = pileParts(r.length);
-    order.addRow([i + 1, r.length, r.quantity, first, second, second ? r.quantity : 0, second ? r.quantity * plates.perJoint : 0]);
+    order.addRow([i + 1, r.length, r.quantity, second ? first : null, second ?? first, second ? r.quantity : 0, second ? r.quantity * plates.perJoint : 0]);
   });
   order.columns = [{ width: 15 }, ...Array.from({ length: 6 }, () => ({ width: 22 }))];
-  const schemes = wb.addWorksheet('Схемы'); schemes.addRow(['Схема', 'Количество труб', 'Длины заготовок, мм', 'Занято сваями, мм / труба', 'Пластин, шт. / труба', 'Свободный остаток, мм / труба']);
-  groupBins(result.bins).forEach((g, i) => schemes.addRow([i + 1, g.quantity, g.blocks.map(b => fmt(b.length)).join(' + '), g.occupied, g.plateCut?.quantity ?? 0, g.plateCut?.remaining ?? g.offcut]));
-  schemes.columns = [{ width: 12 }, { width: 22 }, { width: 60 }, { width: 30 }, { width: 28 }, { width: 36 }];
+  const schemes = wb.addWorksheet('Схемы'); schemes.addRow(['Схема', 'Количество труб', 'Длины заготовок, мм', 'Занято с зазорами, мм / труба', 'Пластин, шт. / труба', 'Свободный остаток, мм / труба', 'Зазоры, мм / труба']);
+  groupBins(result.bins, result.byLength).forEach((g, i) => schemes.addRow([i + 1, g.quantity, g.blocks.map(b => fmt(b.length)).join(' + '), g.occupied, g.plateCut?.quantity ?? 0, g.plateCut?.remaining ?? g.offcut, g.gapLength]));
+  schemes.columns = [{ width: 12 }, { width: 22 }, { width: 60 }, { width: 34 }, { width: 28 }, { width: 36 }, { width: 24 }];
   const detail = wb.addWorksheet('Детали'); detail.addRow(['Труба', 'Позиция заказа', 'ID сваи', 'Часть', 'Длина, мм', 'Начало, мм', 'Конец, мм']);
-  for (const bin of result.bins) { let position = 0; for (const block of bin.blocks) {
-    const m = block.members[0], end = Math.round((position + m.length) * 10) / 10;
-    detail.addRow([bin.number, m.row, m.pileId, `${m.part} / ${m.partCount}`, m.length, position, end]); position = end;
-  } }
+  for (const bin of result.bins) {
+    for (const {block, start, end} of cutPositions(bin.blocks)) {
+      const m = block.members[0];
+      detail.addRow([bin.number, m.row, m.pileId, `${m.part} / ${m.partCount}`, m.length, start, end]);
+    }
+  }
   detail.columns = Array.from({ length: 7 }, () => ({ width: 22 }));
   if (plates) {
     const cuts = wb.addWorksheet('Пластины');
@@ -109,6 +180,26 @@ export async function exportExcel(result) {
       if (cut) cuts.addRow([bin.number, cut.start, plates.bandLength, plates.bandLength + plates.axialGap, cut.bands, plates.perBand, cut.lastBand, cut.quantity, cut.end, cut.remaining]);
     }
     cuts.columns = Array.from({ length: 10 }, () => ({ width: 27 }));
+  }
+  if (painting) {
+    const sheet = wb.addWorksheet('Покраска');
+    sheet.addRow(['Покраска']);
+    addConsumptionRows(sheet, 'Краска', painting, 'Длина окраски');
+    sheet.addRow([]);
+    addConsumptionRows(sheet, 'Дробь', painting.shot, 'Длина сваи');
+    sheet.columns = [12, 21, 12, 23, 23, 27, 27].map(width => ({ width }));
+    for (const index of [4, 5, 6, 7]) sheet.getColumn(index).numFmt = '0.000###';
+  }
+  if (labor) {
+    const sheet = wb.addWorksheet('Порезка');
+    sheet.addRow(['Длина сваи, мм', 'Свай, шт.', 'Заготовка в раскрое, мм', 'На трубу, шт.', 'Подача и установка, мин', 'Рез наконечника, мин',
+      'Кран, мин', 'Норма на сваю, мин', 'На партию, мин']);
+    for (const p of labor.positions) {
+      sheet.addRow([p.length, p.quantity, p.cutLength, p.piecesPerPipe, p.setupMinutes, labor.cutMinutes, CUTTING_NORMS.craneMinutes, p.minutesPerPile, p.minutes]);
+    }
+    sheet.addRow(['Итого', null, null, null, null, null, null, null, labor.minutes]).font = { bold: true };
+    sheet.columns = [20, 12, 25, 25, 28, 27, 16, 25, 21].map(width => ({ width }));
+    for (const index of [5, 6, 7, 8, 9]) sheet.getColumn(index).numFmt = '0.000';
   }
   for (const sheet of wb.worksheets) {
     sheet.views = [{ state: 'frozen', ySplit: 1 }];

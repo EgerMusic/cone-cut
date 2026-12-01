@@ -1,10 +1,12 @@
 import loadHighs from 'highs';
 import wasmUrl from 'highs/runtime?url';
-import { calculate } from './solver.js';
+import { calculate, calculateByLength } from './solver.js';
 self.onmessage = async ({ data }) => {
   try {
+    const byLength = data.previous ? undefined : calculateByLength(data.config);
+    if (byLength) self.postMessage({ byLength });
     const result = await calculate(data.config, data.options, {
-      previous: data.previous,
+      previous: data.previous ?? byLength,
       loadRuntime: () => loadHighs({ locateFile: () => wasmUrl }),
       onProgress: progress => self.postMessage({ progress }),
     });

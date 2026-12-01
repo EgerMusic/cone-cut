@@ -1,11 +1,15 @@
 import loadHighs from 'highs';
 import { MAX_PILES, MAX_POSITIONS } from './order-input.js';
 import { FIRST_PART, MAX_PILE_LENGTH, pileParts, planPlates, platesPerBand } from './plates.js';
+import { planPainting, validatePainting } from './painting.js';
+import { planCuttingLabor, validateCuttingLabor } from './cutting-labor.js';
+import { PILE_GAP, packedUnits } from './cut-lengths.js';
 
 // Store lengths as integer tenths of a millimetre, including all capacity checks.
 const unit = n => Math.round(n * 10);
 const mm = n => n / 10;
-export const EXAMPLE = { diameter: 325, stock: 12000, rows: [
+const gap = unit(PILE_GAP);
+export const EXAMPLE = { diameter: 325, stock: 12000, tipCutLength: 1300, rows: [
   { length: 6100, quantity: 8 }, { length: 4200, quantity: 6 }, { length: 3000, quantity: 6 },
 ] };
 export function validate(c) {
@@ -26,7 +30,7 @@ export function validate(c) {
     if (r.length > MAX_PILE_LENGTH) {
       errors.push(`Позиция ${i + 1}: максимум ${MAX_PILE_LENGTH} мм, допускаются только две части.`);
     } else if (r.length > FIRST_PART) {
-      if (c.stock < FIRST_PART) errors.push(`Позиция ${i + 1}: для составной сваи нужна исходная труба длиной не менее ${FIRST_PART} мм.`);
+      if (pileParts(r.length).at(-1) > c.stock) errors.push(`Короткая часть составной сваи в позиции ${i + 1} длиннее трубы под раскрой.`);
       if (Number.isInteger(r.quantity) && r.quantity > 0) joints += r.quantity;
     } else if (r.length > c.stock) errors.push(`Позиция ${i + 1}: цельная свая длиннее исходной трубы.`);
     if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > MAX_PILES)
@@ -45,24 +49,26 @@ export function validate(c) {
     if (!Number.isSafeInteger(perJoint) || perJoint < 1 || !Number.isSafeInteger(perJoint * joints))
       errors.push('Количество пластин на один стык должно быть положительным целым числом.');
   }
-  return errors;
+  return errors.concat(validatePainting(c), validateCuttingLabor(c));
 }
 
 function prepare(c) {
   const types = new Map();
+  let uncutCount = 0;
   c.rows.forEach((row, i) => {
     const parts = pileParts(row.length);
-    parts.forEach((part, k) => {
-      const length = unit(part);
-      if (!types.has(length)) types.set(length, { length, items: [] });
-      for (let j = 0; j < row.quantity; j++) {
-        const pileId = `${i + 1}.${j + 1}`;
-        const id = parts.length === 1 ? pileId : `${pileId}/${k + 1}`;
-        types.get(length).items.push({ id, pileId, row: i + 1, length: part, part: k + 1, partCount: parts.length });
-      }
-    });
+    const partCount = parts.length;
+    if (partCount === 2) uncutCount += row.quantity;
+    // Pad every piece and the stock by the same gap to model only interior spaces.
+    const part = parts.at(-1), length = packedUnits(part);
+    if (!types.has(length)) types.set(length, { length, items: [] });
+    for (let j = 0; j < row.quantity; j++) {
+      const pileId = `${i + 1}.${j + 1}`;
+      const id = partCount === 1 ? pileId : `${pileId}/2`;
+      types.get(length).items.push({ id, pileId, row: i + 1, length: part, part: partCount, partCount });
+    }
   });
-  return [...types.values()].sort((a, b) => b.length - a.length);
+  return {types: [...types.values()].sort((a, b) => b.length - a.length), uncutCount};
 }
 function greedy(types, capacity, bound) {
   const items = types.flatMap((t, i) => t.items.map(() => ({ type: i, length: t.length })));
@@ -89,6 +95,38 @@ function greedy(types, capacity, bound) {
     if (best.length === bound) break;
   }
   return best.map(b => b.counts);
+}
+function packByLength(types, capacity) {
+  const plan = [], tails = [];
+  for (const [index, {length, items}] of types.entries()) {
+    const perPipe = Math.floor(capacity / length);
+    const fullPipes = Math.floor(items.length / perPipe);
+    for (let i = 0; i < fullPipes; i++) {
+      const counts = types.map(() => 0);
+      counts[index] = perPipe;
+      plan.push(counts);
+    }
+    const quantity = items.length % perPipe;
+    if (quantity) tails.push({index, quantity, occupied: quantity * length});
+  }
+
+  // Keep the remaining pieces of each length together as one group.
+  const tailPipes = [];
+  tails.sort((a, b) => b.occupied - a.occupied);
+  for (const {index, quantity, occupied} of tails) {
+    let pipe;
+    for (const candidate of tailPipes) {
+      if (candidate.free >= occupied && (!pipe || candidate.free < pipe.free)) pipe = candidate;
+    }
+    if (!pipe) {
+      pipe = {counts: types.map(() => 0), free: capacity};
+      tailPipes.push(pipe);
+    }
+    pipe.counts[index] = quantity;
+    pipe.free -= occupied;
+  }
+  plan.push(...tailPipes.map(pipe => pipe.counts));
+  return plan.sort((a, b) => a.findIndex(Boolean) - b.findIndex(Boolean));
 }
 function lowerBound(types, capacity) {
   let bound = Math.ceil(types.reduce((s, t) => s + t.length * t.items.length, 0) / capacity);
@@ -195,49 +233,68 @@ function checkPlan(plan, types, capacity) {
   const counts = types.map(() => 0);
   for (const p of plan) {
     if (p.length !== types.length || p.some(q => !Number.isInteger(q) || q < 0)) throw new Error('Неверный состав схемы.');
+    if (!p.some(Boolean)) throw new Error('В схеме есть пустая труба.');
     if (p.reduce((s, q, i) => s + q * types[i].length, 0) > capacity) throw new Error('Схема превышает длину трубы.');
     p.forEach((q, i) => counts[i] += q);
   }
   if (counts.some((q, i) => q !== types[i].items.length)) throw new Error('Количество свай в схемах не совпало с заказом.');
 }
-function resultFor(config, types, plan, bound, meta) {
-  const capacity = unit(config.stock); checkPlan(plan, types, capacity);
+function resultFor(config, {types, uncutCount}, plan, bound, meta) {
+  const capacity = packedUnits(config.stock); checkPlan(plan, types, capacity);
   const queues = types.map(t => [...t.items]);
   const bins = plan.map((p, i) => {
     const members = p.flatMap((q, j) => queues[j].splice(0, q));
-    const occupied = p.reduce((s, q, j) => s + q * types[j].length, 0);
-    return { number: i + 1, blocks: members.map(m => ({ members: [m], length: m.length })), occupied: mm(occupied), offcut: mm(capacity - occupied) };
+    const paddedLength = p.reduce((s, q, j) => s + q * types[j].length, 0);
+    return { number: i + 1, blocks: members.map(m => ({ members: [m], length: m.length })),
+      occupied: mm(paddedLength - gap), gapLength: mm((members.length - 1) * gap), offcut: mm(capacity - paddedLength) };
   });
-  const net = types.reduce((s, t) => s + t.length * t.items.length, 0), stockTotal = plan.length * capacity;
+  const cutNet = types.reduce((s, t) => s + (t.length - gap) * t.items.length, 0);
+  const uncutLength = unit(FIRST_PART) * uncutCount;
+  const net = cutNet + uncutLength, stockTotal = plan.length * (capacity - gap) + uncutLength;
   const quantity = config.rows.reduce((sum, row) => sum + row.quantity, 0);
-  const pieceCount = types.reduce((sum, type) => sum + type.items.length, 0);
-  const joints = pieceCount - quantity;
-  const plates = joints ? planPlates(bins, config.plate, config.diameter, joints) : null;
-  return { config: structuredClone(config), bins, count: plan.length, lowerBound: bound, optimal: bound === plan.length,
-    net: mm(net), stockTotal: mm(stockTotal), offcut: mm(stockTotal - net), utilization: net / stockTotal * 100,
-    quantity, pieceCount, joints, plates, ...meta };
+  const gaps = (quantity - plan.length) * gap;
+  const pieceCount = quantity + uncutCount;
+  const plates = uncutCount ? planPlates(bins, config.plate, config.diameter, uncutCount) : null;
+  const mixedCount = plan.filter(p => p.filter(Boolean).length > 1).length;
+  return { config: structuredClone(config), bins, count: plan.length + uncutCount, lowerBound: bound + uncutCount, optimal: bound === plan.length,
+    net: mm(net), stockTotal: mm(stockTotal), offcut: mm(stockTotal - net - gaps), utilization: net / stockTotal * 100,
+    pileGap: PILE_GAP, gapTotal: mm(gaps),
+    quantity, pieceCount, joints: uncutCount, uncutCount, plates, mixedCount, ...meta };
+}
+export function calculateByLength(config) {
+  const errors = validate(config);
+  if (errors.length) throw new Error(errors.join('\n'));
+  const prepared = prepare(config), {types} = prepared, capacity = packedUnits(config.stock);
+  const plan = packByLength(types, capacity);
+  return resultFor(config, prepared, plan, lowerBound(types, capacity), {
+    byLength: true, painting: planPainting(config), labor: planCuttingLabor(config),
+  });
 }
 let runtime;
 export async function calculate(config, options = {}, context = {}) {
   const errors = validate(config); if (errors.length) throw new Error(errors.join('\n'));
-  const c = structuredClone(config), types = prepare(c), capacity = unit(c.stock), began = performance.now();
+  const c = structuredClone(config), prepared = prepare(c), {types, uncutCount} = prepared;
+  const capacity = packedUnits(c.stock), began = performance.now();
+  const painting = planPainting(c);
+  const labor = planCuttingLabor(c);
   let bound = lowerBound(types, capacity), best = greedy(types, capacity, bound);
   if (context.previous) {
     // Only a previous result for this exact immutable order is a valid incumbent.
     const prev = context.previous;
-    if (JSON.stringify(prev.config) === JSON.stringify(c)) {
+    if (JSON.stringify(prev.config) === JSON.stringify(c) && prev.uncutCount === uncutCount && prev.pileGap === PILE_GAP) {
       const index = new Map(types.map((t, i) => [t.length, i]));
       const plan = prev.bins.map(bin => {
         const p = types.map(() => 0);
-        for (const block of bin.blocks) for (const member of block.members) p[index.get(unit(member.length))]++;
+        for (const block of bin.blocks) for (const member of block.members) p[index.get(packedUnits(member.length))]++;
         return p;
       });
       checkPlan(plan, types, capacity);
       if (plan.length < best.length) best = plan;
-      if (Number.isInteger(prev.lowerBound) && prev.lowerBound <= best.length) bound = Math.max(bound, prev.lowerBound);
+      const previousCutBound = prev.lowerBound - uncutCount;
+      if (Number.isInteger(previousCutBound) && previousCutBound <= best.length) bound = Math.max(bound, previousCutBound);
     }
   }
-  const make = (reason, extra = {}) => resultFor(c, types, best, bound, { reason, elapsedMs: Math.round(performance.now() - began), ...extra });
+  const make = (reason, extra = {}) => resultFor(c, prepared, best, bound, { reason, elapsedMs: Math.round(performance.now() - began), painting, labor, ...extra });
   context.onProgress?.({ result: make('searching') });
   if (best.length === bound && !options.forceMip) return make('bound');
   const extended = options.timeLimitSeconds >= 90;
