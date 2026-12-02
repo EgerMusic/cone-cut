@@ -37,7 +37,8 @@ button { cursor: pointer; }
   position: relative;
 }
 .brand-mark::after { content: ""; position: absolute; width: 2px; height: 15px; background: #ef4f48; left: 7px; top: 0; transform: rotate(45deg); }
-button#help-open {
+.hero-actions { display: flex; align-items: center; gap: .5rem; }
+.hero-actions button {
   border: 1px solid #676972;
   border-radius: 6px;
   background: transparent;
@@ -46,14 +47,195 @@ button#help-open {
   padding: .35rem .7rem;
   font-size: .875rem;
 }
-button#help-open:hover { background: #262931; }
+.hero-actions button:hover { background: #262931; }
+.hero-actions #holiday-motion { display: grid; place-items: center; width: 36px; padding: 0; color: #f0c990; }
+#holiday-motion span { width: 10px; height: 12px; border-inline: 2px solid currentColor; }
+.holiday-paused { --holiday-play: paused; }
+.holiday-paused #holiday-motion span { width: 0; height: 0; border: 6px solid transparent; border-right: 0; border-left: 9px solid currentColor; }
 .hero-body { min-height: 335px; position: relative; isolation: isolate; display: flex; align-items: center; padding-block: 2.65rem 3rem; }
 .hero-copy { position: relative; z-index: 1; }
 .hero h1 { font-size: clamp(3rem, 6vw, 5.3rem); font-weight: 760; letter-spacing: -.071em; line-height: .99; margin: 0; }
 .hero-image {
   position: absolute; z-index: -1; inset: 0 min(-40px, calc((1160px - 100vw) / 2)) 0 37%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hero-image::before {
+  content: ""; position: absolute; inset: 0;
   background: linear-gradient(90deg, #0d0e11, transparent 33%), linear-gradient(0deg, #0d0e11 0%, transparent 22%),
     url('/steel-tubes.webp') center 56% / cover no-repeat;
+}
+.hero-snow {
+  position: absolute; inset: 0; overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 33%);
+}
+.hero-snow::before, .hero-snow::after { content: ""; }
+.hero-snow::before, .hero-snow::after, .hero-snow-near {
+  position: absolute; inset: calc(0px - var(--flake-tile)) -20px 0;
+  background-repeat: repeat;
+  animation: winter-snowfall var(--fall-speed) linear infinite, hero-snowdrift var(--drift-speed) ease-in-out infinite alternate;
+  animation-delay: var(--phase), 0s;
+  animation-play-state: var(--holiday-play, running);
+}
+.hero-snow::before {
+  --flake-tile: 163px; --fall-speed: 7.5s; --drift: 14px; --drift-speed: 4.2s; --phase: -2.6s;
+  background-image:
+    radial-gradient(circle at 22px 33px, #f0f7ffd9 1px, transparent 2.3px),
+    radial-gradient(circle at 99px 16px, #f0f7ff80 1px, transparent 2px),
+    radial-gradient(circle at 159px 87px, #f0f7ffd2 1.2px, transparent 2.5px),
+    radial-gradient(circle at 52px 139px, #f0f7ff8c 1px, transparent 2px),
+    radial-gradient(circle at 127px 118px, #f0f7ffaa 1px, transparent 2px),
+    radial-gradient(circle at 76px 69px, #f0f7ffbc 1px, transparent 2.1px);
+  background-size: 187px var(--flake-tile);
+}
+.hero-snow::after {
+  --flake-tile: 211px; --fall-speed: 14s; --drift: -10px; --drift-speed: 5.3s; --phase: -8.1s;
+  background-image:
+    radial-gradient(circle at 48px 57px, #e6f4ff99 .5px, transparent 1.5px),
+    radial-gradient(circle at 145px 148px, #e6f4ff81 .5px, transparent 1.5px),
+    radial-gradient(circle at 78px 189px, #e6f4ff9a .5px, transparent 1.5px),
+    radial-gradient(circle at 197px 31px, #e6f4ff9a .5px, transparent 1.5px);
+  background-size: 223px var(--flake-tile);
+}
+.hero-snow-near {
+  --flake-tile: 227px; --fall-speed: 6s; --drift: 18px; --drift-speed: 3.8s; --phase: -3.1s;
+  background-image:
+    radial-gradient(circle at 31px 164px, #edf5ffc7 1.5px, transparent 4px),
+    radial-gradient(circle at 188px 76px, #edf5ffac 2px, transparent 4.5px),
+    radial-gradient(circle at 113px 212px, #edf5ff86 1.4px, transparent 3.6px);
+  background-size: 259px var(--flake-tile);
+}
+.hero-garland {
+  position: absolute; top: -29px; right: min(7vw, 95px); width: min(440px, 78%); height: 70px;
+  border-bottom: 1px solid #b6946bb3; border-radius: 0 0 50% 50%; transform: rotate(-6deg);
+}
+.hero-garland span {
+  position: absolute; left: var(--x); bottom: var(--y); width: 6px; height: 9px;
+  border-radius: 40% 40% 55% 55%; background: #ffe6ad;
+  box-shadow: 0 0 6px 1px #ffd17db3, 0 0 17px 3px #f7a94b66;
+  transform: translate(-50%, 62%);
+  animation: winter-light-glow 3.6s ease-in-out infinite;
+  animation-play-state: var(--holiday-play, running);
+}
+.hero-garland span:nth-child(even) { animation-delay: -1.3s; }
+.hero-garland span:nth-child(3n) { background: #ffc9a1; box-shadow: 0 0 7px 2px #ffa06eaa, 0 0 18px 4px #f2643a55; }
+.hero-ornament {
+  --cord: var(--drop);
+  position: absolute; top: 0; left: var(--anchor); width: var(--size);
+  translate: -50% 0; transform-origin: 50% 0;
+  animation: hero-ornament-sway var(--swing) ease-in-out infinite alternate;
+  animation-delay: var(--phase);
+  animation-play-state: var(--holiday-play, running);
+}
+.hero-ornament:nth-child(1) {
+  --anchor: 43%; --size: 35px; --drop: 76px; --swing: 3.7s; --phase: -1.2s;
+  --highlight: #ffcb71; --tone: #b77527; --shade: #51230c;
+}
+.hero-ornament:nth-child(2) {
+  --anchor: 65%; --size: 51px; --drop: 116px; --swing: 4.1s; --phase: -3.1s;
+  --highlight: #ff9476; --tone: #bc201d; --shade: #500d15;
+}
+.hero-ornament:nth-child(3) {
+  --anchor: 87%; --size: 38px; --drop: 86px; --swing: 3.4s; --phase: -2.7s;
+  --highlight: #d3e4ee; --tone: #728c9c; --shade: #273a49;
+}
+.hero-ornament::before {
+  content: ""; display: block; width: 1px; height: var(--cord); margin-inline: auto;
+  background: linear-gradient(#ac9a7a22, #c8ae7bbf);
+}
+.hero-ornament::after {
+  content: ""; position: absolute; top: calc(var(--cord) - 5px); left: 50%;
+  width: 10px; height: 7px; translate: -50% 0; border-radius: 2px 2px 1px 1px;
+  background: repeating-linear-gradient(90deg, #ad8851 0 2px, #e8c793 2px 3px);
+}
+.hero-ornament span {
+  display: block; aspect-ratio: 1; border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 29% 24%, #fff8, transparent 32%),
+    linear-gradient(163deg, transparent 57%, #fff3 58% 60%, transparent 61%),
+    radial-gradient(circle at 34% 26%, var(--highlight), var(--tone) 48%, var(--shade) 90%);
+  box-shadow: inset -3px -4px 8px #0005, 0 7px 18px #0008;
+}
+@keyframes winter-snowfall {
+  to { translate: 0 var(--flake-tile); }
+}
+@keyframes hero-snowdrift {
+  to { transform: translateX(var(--drift)); }
+}
+@keyframes winter-light-glow {
+  50% { opacity: .7; }
+}
+@keyframes hero-ornament-sway {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+
+.workspace { position: relative; }
+.winter-margin {
+  position: absolute; inset-block: 1.75rem 0;
+  width: clamp(24px, calc((100vw - 1160px) / 2 - 18px), 88px);
+  pointer-events: none;
+}
+.winter-margin-left { right: calc(100% + 6px); }
+.winter-margin-right { left: calc(100% + 6px); }
+.winter-margin-art {
+  position: sticky; top: 1.25rem; height: min(72vh, 550px); overflow: hidden;
+  background: linear-gradient(#bf9b748c, #bf9b7440) center / 1px 100% no-repeat;
+  mask-image: linear-gradient(transparent, #000 8%, #000 88%, transparent);
+}
+.winter-margin-right .winter-margin-art { transform: scaleX(-1); }
+.winter-margin-art::before, .winter-margin-art::after { content: ""; position: absolute; }
+.winter-margin-art::before {
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 50% 32px, #fff5da 1px, #bf7838 2.5px, #eab87190 4px, transparent 10px),
+    radial-gradient(circle at 50% 111px, #fff3d4 1px, #be6937 2px, #eb9a6f80 3px, transparent 8px);
+  background-size: 100% 158px;
+  animation: winter-light-glow 5s ease-in-out infinite;
+  animation-play-state: var(--holiday-play, running);
+}
+.winter-margin-right .winter-margin-art::before { animation-delay: -2.4s; }
+.winter-margin-art::after {
+  --flake-tile: 163px;
+  inset: calc(0px - var(--flake-tile)) 0 0;
+  background-image:
+    radial-gradient(circle at 19% 23px, #fcfdff 1px, #a4b9cf80 2px, transparent 3.5px),
+    radial-gradient(circle at 77% 94px, #fcfdff 1px, #a4b9cf80 2px, transparent 3.5px),
+    radial-gradient(circle at 26% 140px, #fcfdff 1.5px, #a4b9cf72 2.5px, transparent 4px);
+  background-size: 100% var(--flake-tile);
+  animation: winter-snowfall 9s linear infinite;
+  animation-play-state: var(--holiday-play, running);
+}
+.winter-margin-right .winter-margin-art::after { animation-delay: -4s; }
+.winter-margin-art span {
+  position: absolute; left: 18%; top: 16%; color: #869ab2; font-family: "Segoe UI Symbol", sans-serif;
+  font-size: .95rem; line-height: 1; text-shadow: 0 1px 1px #fff;
+}
+.winter-margin-art span:nth-child(2) { left: 48%; top: 45%; font-size: .75rem; }
+.winter-margin-art span:nth-child(3) { left: 22%; top: 74%; font-size: .85rem; }
+.winter-panel { position: relative; }
+.winter-panel::before, .winter-panel::after {
+  content: ""; position: absolute; top: -6px; right: 1rem; width: min(8rem, 27%); height: 27px;
+  pointer-events: none; transform: rotate(-7deg);
+}
+.winter-panel::before { border-bottom: 1px solid #b68b6090; border-radius: 0 0 50% 50%; }
+.winter-panel::after {
+  background:
+    radial-gradient(circle at 10% 78%, #fff4d7 1px, #d39451 2px, #edb97989 3px, transparent 6px),
+    radial-gradient(circle at 36% 95%, #ffebcf 1px, #c26440 2px, #e89a7b80 3px, transparent 6px),
+    radial-gradient(circle at 64% 95%, #fff4d7 1px, #d39451 2px, #edb97989 3px, transparent 6px),
+    radial-gradient(circle at 90% 78%, #fff4d7 1px, #d39451 2px, #edb97989 3px, transparent 6px);
+  animation: winter-light-glow 4.4s ease-in-out infinite;
+  animation-play-state: var(--holiday-play, running);
+}
+.painting-settings.winter-panel::after { animation-delay: -1.6s; }
+@media (max-width: 900px) {
+  .winter-margin { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-actions #holiday-motion { display: none; }
+  .hero-snow::before, .hero-snow::after, .hero-snow-near, .hero-garland span, .hero-ornament,
+  .winter-margin-art::before, .winter-margin-art::after, .winter-panel::after { animation: none; }
 }
 .button {
   border-radius: 6px; min-height: 44px; padding: .64rem 1rem; border: 1px solid transparent;
@@ -231,7 +413,13 @@ footer strong { color: #fff; letter-spacing: .13em; }
   .shell { width: calc(100% - 2rem); }
   .top { min-height: 61px; gap: .65rem; }
   .hero-body { min-height: 275px; padding-block: 2rem; }
-  .hero-image { inset: 0 -20px 0 20%; opacity: .48; background-position: center; }
+  .hero-image { inset: 0 -20px 0 20%; }
+  .hero-image::before { opacity: .48; background-position: center; }
+  .hero-garland { top: -37px; right: 12px; }
+  .hero-ornament { --cord: calc(var(--drop) * .55); width: calc(var(--size) * .72); }
+  .hero-ornament:nth-child(1) { --anchor: 55%; }
+  .hero-ornament:nth-child(2) { --anchor: 73%; }
+  .hero-ornament:nth-child(3) { --anchor: 88%; }
   .hero h1 { font-size: clamp(2.65rem, 10vw, 3.7rem); }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem 0; }
   .metrics > div:nth-child(odd) { border-left: 0; }

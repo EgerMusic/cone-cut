@@ -70,11 +70,13 @@ export async function exportPdf(result) {
     line('ТРУДОЁМКОСТЬ ПОРЕЗКИ', 13);
     line(`На весь заказ по нормам — ${fmtDuration(labor.minutes)}.`);
     const {deliveryMinutes, loadingMinutes, craneMinutes, cutSpeed} = CUTTING_NORMS;
-    line(`Длина реза наконечника — ${fmtMeasure(labor.tipCutLength)} мм. Скорость резки — ${fmt(cutSpeed)} мм/мин. Рез — ${fmtDuration(labor.cutMinutes)} на сваю, кран — ${fmt(craneMinutes)} мин на сваю.`, 9);
+    line(`Длина реза наконечника — ${fmtMeasure(labor.tipCutLength)} мм. Скорость резки — ${fmt(cutSpeed)} мм/мин. Рез наконечника — ${fmtDuration(labor.tipCutMinutes)} на сваю, кран — ${fmt(craneMinutes)} мин на сваю.`, 9);
+    if (labor.plateCutLength) line(`Длина реза пластин на стык — ${fmtMeasure(labor.plateCutLength)} мм по полным периметрам.`, 9);
     line(`Подача и установка — ${fmt(deliveryMinutes + loadingMinutes)} мин, разделённых на вместимость трубы для одной длины. Для составных свай учитывается короткая часть.`, 9);
     for (const p of labor.positions) {
       const cutLabel = p.cutLength < p.length ? ` В раскрое ${fmt(p.cutLength)} мм.` : '';
-      line(`${fmt(p.length)} мм × ${fmt(p.quantity)} шт.${cutLabel} На трубу — ${fmt(p.piecesPerPipe)} шт. Подача и установка — ${fmtDuration(p.setupMinutes)} на сваю. Норма на сваю — ${fmtDuration(p.minutesPerPile)}, на партию — ${fmtDuration(p.minutes)}.`, 9);
+      const plateLabel = p.plateCutMinutes ? ` (пластины — ${fmtDuration(p.plateCutMinutes)})` : '';
+      line(`${fmt(p.length)} мм × ${fmt(p.quantity)} шт.${cutLabel} На трубу — ${fmt(p.piecesPerPipe)} шт. Подача и установка — ${fmtDuration(p.setupMinutes)} на сваю. Рез — ${fmtDuration(p.cutMinutes)}${plateLabel}. Норма на сваю — ${fmtDuration(p.minutesPerPile)}, на партию — ${fmtDuration(p.minutes)}.`, 9);
     }
   }
   for (const [i, g] of groupBins(result.bins, result.byLength).entries()) {
@@ -151,6 +153,7 @@ export async function exportExcel(result) {
   ].forEach(row => summary.addRow(row));
   if (labor) {
     summary.addRow(['Длина реза наконечника, мм', labor.tipCutLength]);
+    if (labor.plateCutLength) summary.addRow(['Длина реза пластин на стык, мм', labor.plateCutLength]);
     summary.addRow(['Трудоёмкость порезки по нормам, мин', labor.minutes]).getCell(2).numFmt = '0.000';
   }
   summary.columns = [{ width: 43 }, { width: 32 }];
@@ -193,13 +196,14 @@ export async function exportExcel(result) {
   if (labor) {
     const sheet = wb.addWorksheet('Порезка');
     sheet.addRow(['Длина сваи, мм', 'Свай, шт.', 'Заготовка в раскрое, мм', 'На трубу, шт.', 'Подача и установка, мин', 'Рез наконечника, мин',
-      'Кран, мин', 'Норма на сваю, мин', 'На партию, мин']);
+      'Рез пластин, мин', 'Рез всего, мин', 'Кран, мин', 'Норма на сваю, мин', 'На партию, мин']);
     for (const p of labor.positions) {
-      sheet.addRow([p.length, p.quantity, p.cutLength, p.piecesPerPipe, p.setupMinutes, labor.cutMinutes, CUTTING_NORMS.craneMinutes, p.minutesPerPile, p.minutes]);
+      sheet.addRow([p.length, p.quantity, p.cutLength, p.piecesPerPipe, p.setupMinutes, labor.tipCutMinutes,
+        p.plateCutMinutes, p.cutMinutes, CUTTING_NORMS.craneMinutes, p.minutesPerPile, p.minutes]);
     }
-    sheet.addRow(['Итого', null, null, null, null, null, null, null, labor.minutes]).font = { bold: true };
-    sheet.columns = [20, 12, 25, 25, 28, 27, 16, 25, 21].map(width => ({ width }));
-    for (const index of [5, 6, 7, 8, 9]) sheet.getColumn(index).numFmt = '0.000';
+    sheet.addRow(['Итого', null, null, null, null, null, null, null, null, null, labor.minutes]).font = { bold: true };
+    sheet.columns = [20, 12, 25, 25, 28, 27, 21, 19, 16, 25, 21].map(width => ({ width }));
+    for (let index = 5; index <= sheet.columns.length; index++) sheet.getColumn(index).numFmt = '0.000';
   }
   for (const sheet of wb.worksheets) {
     sheet.views = [{ state: 'frozen', ySplit: 1 }];

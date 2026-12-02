@@ -33,17 +33,43 @@ $('#app').innerHTML = `
     <div class="shell">
       <div class="top">
         <a href="#" class="brand"><span class="brand-mark" aria-hidden="true"></span>КОНТУР</a>
-        <button type="button" id="help-open">Инструкция</button>
+        <div class="hero-actions">
+          <button type="button" id="holiday-motion" aria-label="Приостановить новогоднюю анимацию" title="Приостановить новогоднюю анимацию">
+            <span aria-hidden="true"></span>
+          </button>
+          <button type="button" id="help-open">Инструкция</button>
+        </div>
       </div>
       <div class="hero-body">
         <div class="hero-copy">
           <h1>Раскрой труб<br>под сваи</h1>
         </div>
-        <div class="hero-image" aria-hidden="true"></div>
+        <div class="hero-image" aria-hidden="true">
+          <div class="hero-garland">
+            <span style="--x: 6%; --y: 14px"></span>
+            <span style="--x: 17%; --y: 7px"></span>
+            <span style="--x: 28%; --y: 3px"></span>
+            <span style="--x: 39%; --y: 1px"></span>
+            <span style="--x: 50%; --y: 0px"></span>
+            <span style="--x: 61%; --y: 1px"></span>
+            <span style="--x: 72%; --y: 3px"></span>
+            <span style="--x: 83%; --y: 7px"></span>
+            <span style="--x: 94%; --y: 14px"></span>
+          </div>
+          <div class="hero-ornaments">
+            <div class="hero-ornament"><span></span></div>
+            <div class="hero-ornament"><span></span></div>
+            <div class="hero-ornament"><span></span></div>
+          </div>
+          <div class="hero-snow"><span class="hero-snow-near"></span></div>
+        </div>
       </div>
     </div>
   </header>
-  <main class="shell">
+  <main class="shell workspace">
+    ${['left', 'right'].map(side => `<div class="winter-margin winter-margin-${side}" aria-hidden="true">
+      <div class="winter-margin-art"><span>❄</span><span>❄</span><span>❄</span></div>
+    </div>`).join('')}
     <section id="order" class="section">
       <div class="section-heading">
         <h2>Исходные данные</h2>
@@ -51,7 +77,7 @@ $('#app').innerHTML = `
       </div>
       <form id="order-form" novalidate>
         <fieldset id="order-inputs">
-          <section class="panel material">
+          <section class="panel material winter-panel">
             <h3>Труба и наконечник</h3>
             <div class="form-grid three-fields">
               ${field('stock', 'Длина исходной трубы', EXAMPLE.stock, 0.1, 100000)}
@@ -70,7 +96,7 @@ $('#app').innerHTML = `
               <p id="plate-preview" class="plate-preview" aria-live="polite"></p>
             </div>
           </details>
-          <section class="panel painting-settings" aria-labelledby="painting-title">
+          <section class="panel painting-settings winter-panel" aria-labelledby="painting-title">
             <label class="painting-toggle">
               <input type="checkbox" id="paint-enabled" aria-controls="painting-fields">
               <span id="painting-title">Покраска</span>
@@ -156,7 +182,7 @@ $('#app').innerHTML = `
         <div>
           <p>Укажи общую для заказа длину траектории реза наконечника в блоке «Труба и наконечник». Скорость резки — ${fmt(CUTTING_NORMS.cutSpeed)} мм/мин.</p>
           <p>Подача исходной трубы в цех занимает ${fmt(CUTTING_NORMS.deliveryMinutes)} мин, установка на труборез — ${fmt(CUTTING_NORMS.loadingMinutes)} мин. Время подготовки делится на вместимость трубы с учётом зазоров. Например, из трубы 12 000 мм выходят три заготовки по 3 000 мм, на каждую приходится 1 мин 40 сек подготовки. Рез наконечника и кран (${fmt(CUTTING_NORMS.craneMinutes)} мин) добавляются на сваю.</p>
-          <p>Для составной сваи подготовка трубы, рез наконечника и кран учитываются только для короткой части. Итог суммирует нормы по количеству свай каждой длины. Нормы одинаковы для обеих карт раскроя.</p>
+          <p>Для составной сваи подготовка трубы, рез наконечника и кран относятся к короткой части. Время реза включает пластины на стык. Длина их реза равна сумме полных периметров и делится на ту же скорость. Итог суммирует нормы по количеству свай каждой длины.</p>
         </div>
       </details>
       <details name="help-topic">
@@ -397,6 +423,7 @@ function renderLabor(labor) {
     <div class="labor-total">
       <span>На весь заказ по нормам</span>
       <strong>${fmtDuration(labor.minutes)}</strong>
+      ${labor.plateCutLength ? `<span>Длина реза пластин на стык — ${fmtMeasure(labor.plateCutLength)} мм</span>` : ''}
     </div>
     <table class="result-table labor-table">
       <thead><tr><th scope="col">Длина сваи, мм</th><th scope="col">В заказе</th><th scope="col">На трубу</th><th scope="col">Норма на сваю</th><th scope="col">На партию</th></tr></thead>
@@ -404,7 +431,11 @@ function renderLabor(labor) {
         <th scope="row">${fmt(position.length)}${position.cutLength < position.length ? `<small>В раскрое ${fmt(position.cutLength)} мм</small>` : ''}</th>
         <td>${fmt(position.quantity)} шт.</td>
         <td>${fmt(position.piecesPerPipe)} шт.</td>
-        <td><strong>${fmtDuration(position.minutesPerPile)}</strong><small>Подача и установка — ${fmtDuration(position.setupMinutes)} · рез — ${fmtDuration(labor.cutMinutes)} · кран — ${fmtDuration(CUTTING_NORMS.craneMinutes)}</small></td>
+        <td>
+          <strong>${fmtDuration(position.minutesPerPile)}</strong>
+          <small>Подача и установка — ${fmtDuration(position.setupMinutes)} · кран — ${fmtDuration(CUTTING_NORMS.craneMinutes)}</small>
+          <small>Рез — ${fmtDuration(position.cutMinutes)}${position.plateCutMinutes ? ` (наконечник ${fmtDuration(labor.tipCutMinutes)} + пластины ${fmtDuration(position.plateCutMinutes)})` : ''}</small>
+        </td>
         <td><strong>${fmtDuration(position.minutes)}</strong></td>
       </tr>`).join('')}</tbody>
     </table>
@@ -555,6 +586,12 @@ $('#rows').onkeydown = event => {
   nextLength.focus();
 };
 $('#stop').onclick = () => finish(incumbent && {...incumbent, reason: 'stopped'});
+$('#holiday-motion').onclick = ({currentTarget}) => {
+  const paused = $('#app').classList.toggle('holiday-paused');
+  const label = paused ? 'Включить новогоднюю анимацию' : 'Приостановить новогоднюю анимацию';
+  currentTarget.setAttribute('aria-label', label);
+  currentTarget.title = label;
+};
 $('#help-open').onclick = () => $('#help-dialog').showModal();
 $('#paste-open').onclick = () => {
   $('#paste-text').value = '';
