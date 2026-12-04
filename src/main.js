@@ -45,16 +45,26 @@ $('#app').innerHTML = `
           <h1>Раскрой труб<br>под сваи</h1>
         </div>
         <div class="hero-image" aria-hidden="true">
+          <div class="hero-branches">
+            <span class="hero-branch-light" style="--x: 43%; --y: 37%"></span>
+            <span class="hero-branch-light" style="--x: 41%; --y: 66%"></span>
+            <span class="hero-branch-light" style="--x: 61%; --y: 56%"></span>
+            <span class="hero-branch-light" style="--x: 62%; --y: 63%"></span>
+            <span class="hero-branch-light" style="--x: 65%; --y: 39%"></span>
+            <span class="hero-branch-light" style="--x: 87%; --y: 53%"></span>
+            <span class="hero-branch-light" style="--x: 94%; --y: 44%"></span>
+          </div>
+          <div class="hero-tinsel"></div>
           <div class="hero-garland">
-            <span style="--x: 6%; --y: 14px"></span>
-            <span style="--x: 17%; --y: 7px"></span>
-            <span style="--x: 28%; --y: 3px"></span>
-            <span style="--x: 39%; --y: 1px"></span>
-            <span style="--x: 50%; --y: 0px"></span>
-            <span style="--x: 61%; --y: 1px"></span>
-            <span style="--x: 72%; --y: 3px"></span>
-            <span style="--x: 83%; --y: 7px"></span>
-            <span style="--x: 94%; --y: 14px"></span>
+            <span style="--x: 6%; --y: .53"></span>
+            <span style="--x: 17%; --y: .25"></span>
+            <span style="--x: 28%; --y: .10"></span>
+            <span style="--x: 39%; --y: .025"></span>
+            <span style="--x: 50%; --y: 0"></span>
+            <span style="--x: 61%; --y: .025"></span>
+            <span style="--x: 72%; --y: .10"></span>
+            <span style="--x: 83%; --y: .25"></span>
+            <span style="--x: 94%; --y: .53"></span>
           </div>
           <div class="hero-ornaments">
             <div class="hero-ornament"><span></span></div>

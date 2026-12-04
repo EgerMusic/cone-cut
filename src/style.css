@@ -54,20 +54,39 @@ button { cursor: pointer; }
 .holiday-paused #holiday-motion span { width: 0; height: 0; border: 6px solid transparent; border-right: 0; border-left: 9px solid currentColor; }
 .hero-body { min-height: 335px; position: relative; isolation: isolate; display: flex; align-items: center; padding-block: 2.65rem 3rem; }
 .hero-copy { position: relative; z-index: 1; }
-.hero h1 { font-size: clamp(3rem, 6vw, 5.3rem); font-weight: 760; letter-spacing: -.071em; line-height: .99; margin: 0; }
+.hero h1 {
+  font-size: clamp(3rem, 6vw, 5.3rem); font-weight: 760; letter-spacing: -.071em; line-height: .99; margin: 0;
+  text-shadow: 0 2px 6px #0d0e11, 0 0 20px #0d0e11cc;
+}
 .hero-image {
-  position: absolute; z-index: -1; inset: 0 min(-40px, calc((1160px - 100vw) / 2)) 0 37%;
+  position: absolute; z-index: -1; inset: 0 min(-40px, calc((1160px - 100vw) / 2));
   overflow: hidden;
   pointer-events: none;
 }
 .hero-image::before {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; inset: 0 0 0 24%;
   background: linear-gradient(90deg, #0d0e11, transparent 33%), linear-gradient(0deg, #0d0e11 0%, transparent 22%),
     url('/steel-tubes.webp') center 56% / cover no-repeat;
 }
+.hero-branches {
+  position: absolute; top: 50%; left: 0; translate: 0 -50%; scale: -1 1;
+  width: clamp(390px, 64%, 930px); aspect-ratio: 1.58;
+  background: url('/winter-tree.webp') center / 100% 100% no-repeat;
+  mask-image: linear-gradient(90deg, transparent 21%, #0005 34%, #000 53%);
+  filter: brightness(.65);
+}
+.hero-branch-light {
+  position: absolute; left: var(--x); top: var(--y); translate: -50% -50%;
+  width: clamp(12px, 2.6%, 26px); aspect-ratio: 1;
+  background: radial-gradient(circle, #fff5cf 4%, #ffcc6lac 12%, #ffac3455 24%, transparent 70%);
+  animation: tree-twinkle 4.3s ease-in-out infinite;
+  animation-play-state: var(--holiday-play, running);
+}
+.hero-branch-light:nth-child(even) { animation-delay: -1.6s; }
+.hero-branch-light:nth-child(3n) { animation-delay: -3s; }
 .hero-snow {
   position: absolute; inset: 0; overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent, #000 33%);
+  mask-image: linear-gradient(90deg, #0005, #000 48%);
 }
 .hero-snow::before, .hero-snow::after { content: ""; }
 .hero-snow::before, .hero-snow::after, .hero-snow-near {
@@ -105,13 +124,25 @@ button { cursor: pointer; }
     radial-gradient(circle at 113px 212px, #edf5ff86 1.4px, transparent 3.6px);
   background-size: 259px var(--flake-tile);
 }
+.hero-tinsel {
+  position: absolute; left: -3%; bottom: 6%;
+  width: clamp(235px, 37%, 495px); height: clamp(30px, 6vw, 72px);
+  background: url('/winter-tinsel.webp') center / 100% 100% no-repeat;
+  transform: rotate(6deg);
+  filter: brightness(.8) drop-shadow(0 1px 2px #170f08b0);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 91%, transparent);
+}
 .hero-garland {
-  position: absolute; top: -29px; right: min(7vw, 95px); width: min(440px, 78%); height: 70px;
-  border-bottom: 1px solid #b6946bb3; border-radius: 0 0 50% 50%; transform: rotate(-6deg);
+  --drop: clamp(18px, 2.4vw, 36px);
+  position: absolute; top: 3%; right: 4%; width: clamp(210px, 37%, 490px); height: var(--drop);
+  border-bottom: 1px solid #937244;
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  transform: rotate(-7deg);
 }
 .hero-garland span {
-  position: absolute; left: var(--x); bottom: var(--y); width: 6px; height: 9px;
-  border-radius: 40% 40% 55% 55%; background: #ffe6ad;
+  position: absolute; left: var(--x); bottom: calc(var(--drop) * var(--y));
+  width: clamp(4px, .53vw, 7px); aspect-ratio: 2 / 3;
+  border-radius: 40% 40% 55% 55%; background: #ffe6ad; outline: 1px solid #83471c73;
   box-shadow: 0 0 6px 1px #ffd17db3, 0 0 17px 3px #f7a94b66;
   transform: translate(-50%, 62%);
   animation: winter-light-glow 3.6s ease-in-out infinite;
@@ -128,15 +159,15 @@ button { cursor: pointer; }
   animation-play-state: var(--holiday-play, running);
 }
 .hero-ornament:nth-child(1) {
-  --anchor: 43%; --size: 35px; --drop: 76px; --swing: 3.7s; --phase: -1.2s;
+  --anchor: 62%; --size: 35px; --drop: 76px; --swing: 3.7s; --phase: -1.2s;
   --highlight: #ffcb71; --tone: #b77527; --shade: #51230c;
 }
 .hero-ornament:nth-child(2) {
-  --anchor: 65%; --size: 51px; --drop: 116px; --swing: 4.1s; --phase: -3.1s;
+  --anchor: 73%; --size: 44px; --drop: 116px; --swing: 4.1s; --phase: -3.1s;
   --highlight: #ff9476; --tone: #bc201d; --shade: #500d15;
 }
 .hero-ornament:nth-child(3) {
-  --anchor: 87%; --size: 38px; --drop: 86px; --swing: 3.4s; --phase: -2.7s;
+  --anchor: 90%; --size: 38px; --drop: 86px; --swing: 3.4s; --phase: -2.7s;
   --highlight: #d3e4ee; --tone: #728c9c; --shade: #273a49;
 }
 .hero-ornament::before {
@@ -155,6 +186,9 @@ button { cursor: pointer; }
     linear-gradient(163deg, transparent 57%, #fff3 58% 60%, transparent 61%),
     radial-gradient(circle at 34% 26%, var(--highlight), var(--tone) 48%, var(--shade) 90%);
   box-shadow: inset -3px -4px 8px #0005, 0 7px 18px #0008;
+}
+@keyframes tree-twinkle {
+  50% { opacity: .25; }
 }
 @keyframes winter-snowfall {
   to { translate: 0 var(--flake-tile); }
@@ -234,7 +268,7 @@ button { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-actions #holiday-motion { display: none; }
-  .hero-snow::before, .hero-snow::after, .hero-snow-near, .hero-garland span, .hero-ornament,
+  .hero-snow::before, .hero-snow::after, .hero-snow-near, .hero-garland span, .hero-ornament, .hero-branch-light,
   .winter-margin-art::before, .winter-margin-art::after, .winter-panel::after { animation: none; }
 }
 .button {
@@ -413,10 +447,10 @@ footer strong { color: #fff; letter-spacing: .13em; }
   .shell { width: calc(100% - 2rem); }
   .top { min-height: 61px; gap: .65rem; }
   .hero-body { min-height: 275px; padding-block: 2rem; }
-  .hero-image { inset: 0 -20px 0 20%; }
-  .hero-image::before { opacity: .48; background-position: center; }
-  .hero-garland { top: -37px; right: 12px; }
-  .hero-ornament { --cord: calc(var(--drop) * .55); width: calc(var(--size) * .72); }
+  .hero-image { inset: 0 -20px 0 -16px; }
+  .hero-image::before { inset-inline-start: 15%; opacity: .55; background-position: center; }
+  .hero-branches { left: -12%; width: clamp(390px, 95%, 590px); }
+  .hero-ornament { --cord: calc(var(--drop) * .45); width: calc(var(--size) * .72); }
   .hero-ornament:nth-child(1) { --anchor: 55%; }
   .hero-ornament:nth-child(2) { --anchor: 73%; }
   .hero-ornament:nth-child(3) { --anchor: 88%; }
