@@ -20,12 +20,12 @@ test('painting totals account for quantities and the full length of a compound p
   assert.equal(count, control.count);
   assert.equal(control.painting, null);
   assert.equal(painting.group, 'I');
-  assert.equal(painting.rate, 1.07);
+  assert.equal(painting.rate, 1.08);
   assert.deepEqual(painting.positions.map(p => p.position), [1, 3]);
   assert.ok(Math.abs(painting.positions[0].areaPerPile - (Math.PI * 0.65)) < 1e-10);
-  assert.ok(Math.abs(painting.positions[0].kg - (Math.PI * 0.65 * 3 * 1.07)) < 1e-10);
+  assert.ok(Math.abs(painting.positions[0].kg - (Math.PI * 0.65 * 3 * 1.08)) < 1e-10);
   assert.ok(Math.abs(painting.area - (Math.PI * 0.325 * 19)) < 1e-10);
-  assert.ok(Math.abs(painting.kg - (Math.PI * 0.325 * 19 * 1.07)) < 1e-10);
+  assert.ok(Math.abs(painting.kg - (Math.PI * 0.325 * 19 * 1.08)) < 1e-10);
 });
 
 test('shot consumption uses the full length of every pile in the order', async () => {
@@ -41,10 +41,10 @@ test('shot consumption uses the full length of every pile in the order', async (
   assert.equal(painting.positions[0].length, 2000);
 });
 
-test('paint rates follow the four diameter groups in the source', async () => {
+test('paint rates follow the three diameter groups, with the higher rate at Ø159', async () => {
   for (const [diameter, group, rate] of [
-    [57, 'IV', 2.19], [114, 'IV', 2.19], [159, 'III', 1.70], [219, 'III', 1.70],
-    [273, 'II', 1.56], [325, 'I', 1.41], [530, 'I', 1.41],
+    [57, 'III', 2.19], [159, 'III', 2.19], [159.1, 'II', 1.72], [245, 'II', 1.72],
+    [273, 'II', 1.72], [325, 'I', 1.45], [720, 'I', 1.45],
   ]) {
     const config = {
       ...order, diameter, rows: [order.rows[0]],
@@ -56,9 +56,19 @@ test('paint rates follow the four diameter groups in the source', async () => {
   }
 });
 
+test('the new coatings offer both thicknesses from the source', async () => {
+  for (const [coating, thickness, rate] of [
+    ['epokind-250', 100, 0.42], ['epokind-250', 125, 0.42], ['gf-021', 40, 0.37], ['gf-021', 80, 0.74],
+  ]) {
+    const config = {...order, rows: [order.rows[0]], painting: {coating, thickness}};
+    const {painting} = await calculate(config);
+    assert.equal(painting.rate, rate);
+  }
+});
+
 test('paint validation handles unknown norms and invalid lengths', () => {
   const rows = paintLength => [{ length: 4500, quantity: 2, paintLength }];
-  for (const diameter of [56, 133, 245, 273.1, 299])
+  for (const diameter of [56.9, 273.1, 299, 324.9, 720.1])
     assert.ok(validate({ ...order, diameter, rows: rows(2000) }).some(message => message.includes('нет нормы')));
   assert.ok(validate({ ...order, painting: { coating: 'unipol-b', thickness: 200 } }).some(message => message.includes('толщину')));
   assert.ok(validate({ ...order, painting: { coating: '', thickness: 0 } }).some(message => message.includes('материал')));

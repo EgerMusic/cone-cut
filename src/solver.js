@@ -4,6 +4,7 @@ import { FIRST_PART, MAX_PILE_LENGTH, pileParts, planPlates, platesPerBand } fro
 import { planPainting, validatePainting } from './painting.js';
 import { planCuttingLabor, validateCuttingLabor } from './cutting-labor.js';
 import { PILE_GAP, packedUnits } from './cut-lengths.js';
+import { planWelding } from './welding.js';
 
 // Store lengths as integer tenths of a millimetre, including all capacity checks.
 const unit = n => Math.round(n * 10);
@@ -259,7 +260,8 @@ function resultFor(config, {types, uncutCount}, plan, bound, meta) {
   return { config: structuredClone(config), bins, count: plan.length + uncutCount, lowerBound: bound + uncutCount, optimal: bound === plan.length,
     net: mm(net), stockTotal: mm(stockTotal), offcut: mm(stockTotal - net - gaps), utilization: net / stockTotal * 100,
     pileGap: PILE_GAP, gapTotal: mm(gaps),
-    quantity, pieceCount, joints: uncutCount, uncutCount, plates, mixedCount, ...meta };
+    quantity, pieceCount, joints: uncutCount, uncutCount, plates, mixedCount,
+    welding: planWelding(config.tipCutLength, quantity), ...meta };
 }
 export function calculateByLength(config) {
   const errors = validate(config);

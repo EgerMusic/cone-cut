@@ -1,32 +1,41 @@
-// Нормы из «Нормы на окрашивание.docx», в кг/м² по группам IV, III, II и I.
+// НРМ-ПТ, нормы безвоздушного окрашивания труб из Utverzhdayu_corrected.docx, в кг/м² по группам III, II и I.
 export const COATINGS = [
   { id: 'unipol-b', name: '«УНИПОЛ» марка Б', norms: [
-    [180, [1.28, 0.99, 0.91, 0.84]],
-    [240, [1.63, 1.26, 1.16, 1.07]],
-    [350, [2.40, 1.86, 1.71, 1.59]],
+    [180, [1.27, 1.00, 0.84]],
+    [240, [1.64, 1.29, 1.08]],
+    [350, [2.40, 1.88, 1.59]],
   ] },
   { id: 'unipol-vse', name: '«УНИПОЛ» марка В-СЭ', norms: [
-    [200, [1.26, 0.98, 0.90, 0.83]],
-    [350, [2.10, 1.63, 1.50, 1.39]],
+    [200, [1.26, 0.99, 0.83]],
+    [350, [2.10, 1.65, 1.39]],
   ] },
   { id: 'unipol-epm', name: '«УНИПОЛ» марка ЭП-М', norms: [
-    [350, [1.68, 1.30, 1.20, 1.10]],
-    [500, [2.35, 1.82, 1.68, 1.55]],
-    [750, [3.47, 2.69, 2.48, 2.30]],
+    [350, [1.68, 1.32, 1.10]],
+    [500, [2.35, 1.84, 1.55]],
+    [750, [3.47, 2.72, 2.30]],
   ] },
-  { id: 'armokot-01', name: 'Армакот 01', norms: [[80, [0.83, 0.64, 0.59, 0.55]]] },
-  { id: 'armokot-f100', name: 'Армакот F100', norms: [[280, [2.19, 1.70, 1.56, 1.41]]] },
-  { id: 'epokind-prime', name: 'EpoKIND Prime', norms: [[180, [1.15, 0.89, 0.82, 0.76]]] },
-  { id: 'kindur-uv', name: 'KINDUR UV', norms: [[60, [0.40, 0.31, 0.29, 0.27]]] },
+  { id: 'armokot-01', name: 'Армакот 01', norms: [[80, [0.82, 0.65, 0.54]]] },
+  { id: 'armokot-f100', name: 'Армакот F100', norms: [[280, [2.19, 1.72, 1.45]]] },
+  { id: 'epokind-prime', name: 'EpoKIND Prime', norms: [[180, [1.15, 0.90, 0.76]]] },
+  { id: 'kindur-uv', name: 'KINDUR UV', norms: [[60, [0.40, 0.31, 0.27]]] },
+  { id: 'epokind-250', name: 'EpoKIND 250', norms: [
+    [100, [0.66, 0.51, 0.42]],
+    [125, [0.66, 0.51, 0.42]],
+  ] },
+  { id: 'gf-021', name: 'ГФ 021', norms: [
+    [40, [0.56, 0.44, 0.37]],
+    [80, [1.12, 0.88, 0.74]],
+  ] },
 ];
 export const SHOT_RATE = 0.2;
 
+// В документе Ø159 мм входит в обе группы. Первая подходящая группа даёт больший расход.
 const GROUPS = [
-  { name: 'IV', min: 57, max: 114 },
-  { name: 'III', min: 159, max: 219 },
-  { name: 'II', min: 273, max: 273 },
-  { name: 'I', min: 325, max: Infinity },
+  { name: 'III', min: 57, max: 159 },
+  { name: 'II', min: 159, max: 273 },
+  { name: 'I', min: 325, max: 720 },
 ];
+export const PAINT_DIAMETER_RANGES = GROUPS.map(({min, max}) => `Ø${min}–${max}`).join(', ');
 
 function groupIndex(diameter) {
   return GROUPS.findIndex(({min, max}) => diameter >= min && diameter <= max);
@@ -45,7 +54,7 @@ export function validatePainting({painting, diameter, rows}) {
     problems.push('Выбери толщину покрытия для этого материала.');
 
   if (Number.isFinite(diameter) && groupIndex(diameter) === -1)
-    problems.push('Для этого диаметра в таблице покраски нет нормы. Доступны Ø57–114, Ø159–219, Ø273 и Ø325 мм и больше.');
+    problems.push(`Для этого диаметра в таблице покраски нет нормы. Доступны ${PAINT_DIAMETER_RANGES} мм.`);
 
   let hasPaintedPile = false;
   for (const [index, row] of (Array.isArray(rows) ? rows : []).entries()) {

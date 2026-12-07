@@ -97,31 +97,31 @@ button { cursor: pointer; }
   animation-play-state: var(--holiday-play, running);
 }
 .hero-snow::before {
-  --flake-tile: 163px; --fall-speed: 7.5s; --drift: 14px; --drift-speed: 4.2s; --phase: -2.6s;
+  --flake-tile: 163px; --fall-speed: 15s; --drift: 14px; --drift-speed: 7s; --phase: -5.2s;
   background-image:
-    radial-gradient(circle at 22px 33px, #f0f7ffd9 1px, transparent 2.3px),
-    radial-gradient(circle at 99px 16px, #f0f7ff80 1px, transparent 2px),
-    radial-gradient(circle at 159px 87px, #f0f7ffd2 1.2px, transparent 2.5px),
-    radial-gradient(circle at 52px 139px, #f0f7ff8c 1px, transparent 2px),
-    radial-gradient(circle at 127px 118px, #f0f7ffaa 1px, transparent 2px),
-    radial-gradient(circle at 76px 69px, #f0f7ffbc 1px, transparent 2.1px);
+    radial-gradient(circle at 22px 33px, #f0f7ffd9 1.2px, transparent 1.7px),
+    radial-gradient(circle at 99px 16px, #f0f7ff80 1px, transparent 1.5px),
+    radial-gradient(circle at 159px 87px, #f0f7ffd2 1.5px, transparent 2px),
+    radial-gradient(circle at 52px 139px, #f0f7ff8c 1px, transparent 1.5px),
+    radial-gradient(circle at 127px 118px, #f0f7ffaa 1px, transparent 1.5px),
+    radial-gradient(circle at 76px 69px, #f0f7ffbc 1.2px, transparent 1.7px);
   background-size: 187px var(--flake-tile);
 }
 .hero-snow::after {
-  --flake-tile: 211px; --fall-speed: 14s; --drift: -10px; --drift-speed: 5.3s; --phase: -8.1s;
+  --flake-tile: 211px; --fall-speed: 26s; --drift: -10px; --drift-speed: 9s; --phase: -15s;
   background-image:
-    radial-gradient(circle at 48px 57px, #e6f4ff99 .5px, transparent 1.5px),
-    radial-gradient(circle at 145px 148px, #e6f4ff81 .5px, transparent 1.5px),
-    radial-gradient(circle at 78px 189px, #e6f4ff9a .5px, transparent 1.5px),
-    radial-gradient(circle at 197px 31px, #e6f4ff9a .5px, transparent 1.5px);
+    radial-gradient(circle at 48px 57px, #e6f4ff99 .7px, transparent 1.2px),
+    radial-gradient(circle at 145px 148px, #e6f4ff81 .7px, transparent 1.2px),
+    radial-gradient(circle at 78px 189px, #e6f4ff9a .7px, transparent 1.2px),
+    radial-gradient(circle at 197px 31px, #e6f4ff9a .7px, transparent 1.2px);
   background-size: 223px var(--flake-tile);
 }
 .hero-snow-near {
-  --flake-tile: 227px; --fall-speed: 6s; --drift: 18px; --drift-speed: 3.8s; --phase: -3.1s;
+  --flake-tile: 227px; --fall-speed: 13s; --drift: 18px; --drift-speed: 6.5s; --phase: -6.7s;
   background-image:
-    radial-gradient(circle at 31px 164px, #edf5ffc7 1.5px, transparent 4px),
-    radial-gradient(circle at 188px 76px, #edf5ffac 2px, transparent 4.5px),
-    radial-gradient(circle at 113px 212px, #edf5ff86 1.4px, transparent 3.6px);
+    radial-gradient(circle at 31px 164px, #edf5ffc7 1.7px, transparent 2.3px),
+    radial-gradient(circle at 188px 76px, #edf5ffac 2px, transparent 2.6px),
+    radial-gradient(circle at 113px 212px, #edf5ff86 1.5px, transparent 2.1px);
   background-size: 259px var(--flake-tile);
 }
 .hero-tinsel {
@@ -213,40 +213,70 @@ button { cursor: pointer; }
 .winter-margin-left { right: calc(100% + 6px); }
 .winter-margin-right { left: calc(100% + 6px); }
 .winter-margin-art {
-  position: sticky; top: 1.25rem; height: min(72vh, 550px); overflow: hidden;
-  background: linear-gradient(#bf9b748c, #bf9b7440) center / 1px 100% no-repeat;
-  mask-image: linear-gradient(transparent, #000 8%, #000 88%, transparent);
+  position: sticky; top: 1.25rem; height: min(68vh, 480px); overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 8%, #000 97%, transparent);
 }
 .winter-margin-right .winter-margin-art { transform: scaleX(-1); }
-.winter-margin-art::before, .winter-margin-art::after { content: ""; position: absolute; }
-.winter-margin-art::before {
-  inset: 0;
-  background-image:
-    radial-gradient(circle at 50% 32px, #fff5da 1px, #bf7838 2.5px, #eab87190 4px, transparent 10px),
-    radial-gradient(circle at 50% 111px, #fff3d4 1px, #be6937 2px, #eb9a6f80 3px, transparent 8px);
-  background-size: 100% 158px;
+.winter-margin-garland {
+  position: absolute; inset: 0; width: 100%; height: 100%;
   animation: winter-light-glow 5s ease-in-out infinite;
   animation-play-state: var(--holiday-play, running);
 }
-.winter-margin-right .winter-margin-art::before { animation-delay: -2.4s; }
+.winter-margin-right .winter-margin-garland { animation-delay: -2.4s; }
+.winter-margin-hit {
+  position: absolute; inset-block: 0; left: 50%; width: 24px; translate: -50% 0;
+  pointer-events: auto;
+}
+.winter-margin-end {
+  position: absolute; left: 50%; top: calc(100% - 58px); translate: -50% -50%;
+  display: grid; place-items: center; width: 22px; height: 24px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent;
+  pointer-events: auto; touch-action: none; user-select: none; cursor: grab; z-index: 1;
+}
+.winter-margin-end::before {
+  content: ""; width: 10px; height: 13px; border-radius: 43% 43% 52% 52%; border: 1px solid #aa7342;
+  background: radial-gradient(circle at 38% 30%, #fff8df, #f8cf82 48%, #ca863e);
+  box-shadow: 0 0 6px #eaa35199;
+}
+.winter-margin-end:hover::before, .winter-margin-end.is-pulling::before { box-shadow: 0 0 9px 2px #eaa351ad; }
+.winter-margin-end.is-pulling { cursor: grabbing; }
+.winter-margin-end:focus-visible { outline-offset: -2px; }
+.winter-margin-end:disabled { pointer-events: none; }
 .winter-margin-art::after {
+  content: ""; position: absolute;
   --flake-tile: 163px;
   inset: calc(0px - var(--flake-tile)) 0 0;
   background-image:
-    radial-gradient(circle at 19% 23px, #fcfdff 1px, #a4b9cf80 2px, transparent 3.5px),
-    radial-gradient(circle at 77% 94px, #fcfdff 1px, #a4b9cf80 2px, transparent 3.5px),
-    radial-gradient(circle at 26% 140px, #fcfdff 1.5px, #a4b9cf72 2.5px, transparent 4px);
+    radial-gradient(circle at 19% 23px, #fcfdff 1px, #879eb6a0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 77% 94px, #fcfdff 1px, #879eb6a0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 26% 140px, #fcfdff 1.4px, #879eb6a0 1.6px, transparent 2.2px);
   background-size: 100% var(--flake-tile);
-  animation: winter-snowfall 9s linear infinite;
+  animation: winter-snowfall 17s linear infinite;
   animation-play-state: var(--holiday-play, running);
 }
-.winter-margin-right .winter-margin-art::after { animation-delay: -4s; }
+.winter-margin-right .winter-margin-art::after { animation-delay: -7.5s; }
 .winter-margin-art span {
   position: absolute; left: 18%; top: 16%; color: #869ab2; font-family: "Segoe UI Symbol", sans-serif;
-  font-size: .95rem; line-height: 1; text-shadow: 0 1px 1px #fff;
+  font-size: .95rem; line-height: 1;
 }
-.winter-margin-art span:nth-child(2) { left: 48%; top: 45%; font-size: .75rem; }
-.winter-margin-art span:nth-child(3) { left: 22%; top: 74%; font-size: .85rem; }
+.winter-margin-art span:nth-of-type(2) { left: 48%; top: 45%; font-size: .75rem; }
+.winter-margin-art span:nth-of-type(3) { left: 22%; top: 74%; font-size: .85rem; }
+.cursor-snow {
+  position: fixed; inset: 0; overflow: hidden; z-index: 20; pointer-events: none;
+}
+.cursor-snow span {
+  position: absolute; color: #f5fbff; font-family: "Segoe UI Symbol", sans-serif; line-height: 1;
+  -webkit-text-stroke: .55px #637c94;
+  animation: cursor-flake-drift linear both;
+}
+@keyframes cursor-flake-drift {
+  from { opacity: 1; transform: translate(-50%, -50%); }
+  34% { opacity: .95; }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--flake-drift)), calc(-50% + var(--flake-fall))) rotate(var(--flake-spin)) scale(.85);
+  }
+}
 .winter-panel { position: relative; }
 .winter-panel::before, .winter-panel::after {
   content: ""; position: absolute; top: -6px; right: 1rem; width: min(8rem, 27%); height: 27px;
@@ -269,7 +299,8 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .hero-actions #holiday-motion { display: none; }
   .hero-snow::before, .hero-snow::after, .hero-snow-near, .hero-garland span, .hero-ornament, .hero-branch-light,
-  .winter-margin-art::before, .winter-margin-art::after, .winter-panel::after { animation: none; }
+  .winter-margin-garland, .winter-margin-art::after, .winter-panel::after { animation: none; }
+  .cursor-snow { display: none; }
 }
 .button {
   border-radius: 6px; min-height: 44px; padding: .64rem 1rem; border: 1px solid transparent;
@@ -418,13 +449,15 @@ dialog::backdrop { background: #0d0e11b3; }
 .segment.remainder { background: repeating-linear-gradient(135deg, #f3e7e5, #f3e7e5 5px, #edd8d5 5px, #edd8d5 7px); color: #743330; }
 .scheme-details { color: var(--muted); font-size: .875rem; }
 .plates-summary p { margin: .65rem 0 0; line-height: 1.5; }
-.painting-summary, .labor-summary { margin-top: .75rem; }
-.painting-meta { margin-top: .45rem; }
-.painting-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; margin: 1rem 0; }
-.painting-totals { display: grid; align-content: start; gap: .2rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 7px; background: #f7f8fa; }
-.painting-totals span { font-size: .875rem; font-weight: 650; }
-.painting-totals strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.painting-totals small { color: var(--muted); font-size: .8rem; }
+.painting-summary, .labor-summary, .welding-summary { margin-top: .75rem; }
+.consumption-meta { margin-top: .45rem; }
+.consumption-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; margin: 1rem 0; }
+.consumption-totals { display: grid; align-content: start; gap: .2rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 7px; background: #f7f8fa; }
+.consumption-totals span { font-size: .875rem; font-weight: 650; }
+.consumption-totals strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.consumption-totals small { color: var(--muted); font-size: .8rem; }
+.welding-summary > p { margin: .5rem 0 0; }
+.welding-summary .consumption-overview { margin-bottom: 0; }
 .result-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .875rem; }
 .result-table th, .result-table td { padding: .55rem; text-align: left; overflow-wrap: anywhere; }
 .result-table thead th { background: #e9ebee; color: #414953; }

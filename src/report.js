@@ -2,6 +2,7 @@ import { fmt, fmtDuration, fmtMeasure, groupBins, pipeWord } from './layout.js';
 import { FIRST_PART, pileParts } from './plates.js';
 import { CUTTING_NORMS } from './cutting-labor.js';
 import { cutPositions } from './cut-lengths.js';
+import { WELDING_NORMS } from './welding.js';
 
 export async function exportPdf(result) {
   const { jsPDF } = await import('jspdf');
@@ -24,7 +25,7 @@ export async function exportPdf(result) {
     y += 4;
   };
   const plates = result.plates;
-  const {labor} = result;
+  const {labor, welding} = result;
   const title = result.byLength ? 'РАСКРОЙ ПО ДЛИНАМ' : plates ? 'СОСТАВНЫЕ СВАИ И ПЛАСТИНЫ' : 'ОБЫЧНЫЙ РАСКРОЙ';
   line(`КОНТУР / ${title}`, 16);
   line(`Труба под раскрой — ${fmt(result.config.stock)} мм. Диаметр — ${fmt(result.config.diameter)} мм.`);
@@ -79,6 +80,13 @@ export async function exportPdf(result) {
       line(`${fmt(p.length)} мм × ${fmt(p.quantity)} шт.${cutLabel} На трубу — ${fmt(p.piecesPerPipe)} шт. Подача и установка — ${fmtDuration(p.setupMinutes)} на сваю. Рез — ${fmtDuration(p.cutMinutes)}${plateLabel}. Норма на сваю — ${fmtDuration(p.minutesPerPile)}, на партию — ${fmtDuration(p.minutes)}.`, 9);
     }
   }
+  if (welding) {
+    if (y > 235) { doc.addPage(); y = 17; }
+    line('СВАРКА НАКОНЕЧНИКОВ', 13);
+    line(`Длина шва на сваю — ${fmtMeasure(welding.seamMetresPerPile)} м. На заказ — ${fmtMeasure(welding.seamMetres)} м.`);
+    line(`Проволока на заказ — ${fmtMeasure(welding.wireKg)} кг, на сваю — ${fmtMeasure(welding.wireKgPerPile)} кг. Норма — ${fmtMeasure(WELDING_NORMS.wireKgPerMetre)} кг/м.`);
+    line(`Сварочный газ на заказ — ${fmtMeasure(welding.gasLitres)} л, на сваю — ${fmtMeasure(welding.gasLitresPerPile)} л. Норма — ${fmtMeasure(WELDING_NORMS.gasLitresPerKg)} л/кг проволоки.`);
+  }
   for (const [i, g] of groupBins(result.bins, result.byLength).entries()) {
     if (y > 235) { doc.addPage(); y = 17; }
     line(`Схема ${i + 1} / ${fmt(g.quantity)} ${pipeWord(g.quantity)}`, 11);
@@ -125,7 +133,7 @@ function addConsumptionRows(sheet, title, consumption, lengthLabel) {
 export async function exportExcel(result) {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook(); wb.creator = 'КОНТУР';
-  const {plates, painting, labor} = result;
+  const {plates, painting, labor, welding} = result;
   const summary = wb.addWorksheet('Сводка');
   const mode = result.byLength ? 'По длинам' : plates ? 'Раскрой составных свай' : 'Обычный раскрой';
   [['Режим', mode], ['Исходная труба, мм', result.config.stock], ['Диаметр, мм', result.config.diameter],
@@ -156,6 +164,16 @@ export async function exportExcel(result) {
     if (labor.plateCutLength) summary.addRow(['Длина реза пластин на стык, мм', labor.plateCutLength]);
     summary.addRow(['Трудоёмкость порезки по нормам, мин', labor.minutes]).getCell(2).numFmt = '0.000';
   }
+  if (welding) [
+    ['Длина шва наконечника на сваю, м', welding.seamMetresPerPile],
+    ['Длина швов наконечников на заказ, м', welding.seamMetres],
+    ['Норма расхода проволоки, кг/м', WELDING_NORMS.wireKgPerMetre],
+    ['Сварочная проволока на сваю, кг', welding.wireKgPerPile],
+    ['Сварочная проволока на заказ, кг', welding.wireKg],
+    ['Норма расхода сварочного газа, л/кг', WELDING_NORMS.gasLitresPerKg],
+    ['Сварочный газ на сваю, л', welding.gasLitresPerPile],
+    ['Сварочный газ на заказ, л', welding.gasLitres],
+  ].forEach(row => summary.addRow(row).getCell(2).numFmt = '0.000###');
   summary.columns = [{ width: 43 }, { width: 32 }];
   const order = wb.addWorksheet('Заказ');
   order.addRow(['Позиция', 'Длина сваи, мм', 'Количество, шт.', 'Целая секция, мм', 'Заготовка в раскрое, мм', 'Стыков, шт.', 'Пластин, шт.']);

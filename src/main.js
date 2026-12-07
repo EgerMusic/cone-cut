@@ -1,12 +1,15 @@
 import './style.css';
+import './workshop.css';
 import { EXAMPLE, validate } from './solver.js';
 import { MAX_PILES, MAX_POSITIONS, parsePastedRows } from './order-input.js';
 import { FIRST_PART, MAX_PILE_LENGTH, AXIAL_GAP, CIRCUMFERENTIAL_GAP, pileParts, platesPerBand } from './plates.js';
 import { fmt, fmtDuration, fmtMeasure, groupBins, pipeWord } from './layout.js';
-import { COATINGS, SHOT_RATE, coatingById } from './painting.js';
+import { COATINGS, PAINT_DIAMETER_RANGES, SHOT_RATE, coatingById } from './painting.js';
 import { CUTTING_NORMS } from './cutting-labor.js';
 import { PILE_GAP } from './cut-lengths.js';
 import { exportExcel, exportPdf } from './report.js';
+import { setupHolidayMotion } from './holiday.js';
+import { WELDING_NORMS } from './welding.js';
 
 const $ = selector => document.querySelector(selector);
 let result;
@@ -14,6 +17,7 @@ let ordinaryResult;
 let byLengthResult;
 let worker;
 let incumbent;
+let resultView = 'schemes';
 
 const field = (name, label, value, min, max, step = '0.1') => `
   <label class="field">
@@ -42,7 +46,7 @@ $('#app').innerHTML = `
       </div>
       <div class="hero-body">
         <div class="hero-copy">
-          <h1>Раскрой труб<br>под сваи</h1>
+          <h1>Раскрой труб<br><em>под сваи</em></h1>
         </div>
         <div class="hero-image" aria-hidden="true">
           <div class="hero-branches">
@@ -77,18 +81,31 @@ $('#app').innerHTML = `
     </div>
   </header>
   <main class="shell workspace">
-    ${['left', 'right'].map(side => `<div class="winter-margin winter-margin-${side}" aria-hidden="true">
-      <div class="winter-margin-art"><span>❄</span><span>❄</span><span>❄</span></div>
+    ${['left', 'right'].map(side => `<div class="winter-margin winter-margin-${side}">
+      <div class="winter-margin-art">
+        <canvas class="winter-margin-garland" aria-hidden="true"></canvas>
+        <span aria-hidden="true">❄</span><span aria-hidden="true">❄</span><span aria-hidden="true">❄</span>
+        <div class="winter-margin-hit" aria-hidden="true"></div>
+        <button class="winter-margin-end" type="button" title="Потяни и отпусти"
+          aria-label="Дёрнуть ${side === 'left' ? 'левую' : 'правую'} гирлянду"></button>
+      </div>
     </div>`).join('')}
     <section id="order" class="section">
       <div class="section-heading">
-        <h2>Исходные данные</h2>
+        <h2>Заказ на раскрой</h2>
         <button type="button" id="example" class="button secondary">Загрузить пример</button>
       </div>
       <form id="order-form" novalidate>
         <fieldset id="order-inputs">
+          <div class="stock-sheet">
           <section class="panel material winter-panel">
             <h3>Труба и наконечник</h3>
+            <div class="stock-drawing" aria-hidden="true">
+              <span class="tube-body"><i></i></span>
+              <span class="tube-axis"></span>
+              <span class="diameter-callout"></span>
+              <span class="length-callout"><b></b></span>
+            </div>
             <div class="form-grid three-fields">
               ${field('stock', 'Длина исходной трубы', EXAMPLE.stock, 0.1, 100000)}
               ${field('diameter', 'Наружный диаметр', EXAMPLE.diameter, 1, 3000)}
@@ -125,6 +142,7 @@ $('#app').innerHTML = `
               </div>
             </div>
           </section>
+          </div>
           <section class="panel order-panel">
             <div class="panel-heading">
               <h3>Сваи для раскроя</h3>
@@ -139,14 +157,14 @@ $('#app').innerHTML = `
               <button type="button" id="paste-open" class="button secondary">Вставить из Excel</button>
               <p id="paste-status" role="status"></p>
             </div>
+            <div id="errors" role="alert"></div>
+            <div class="actions">
+              <button type="submit" id="calculate" class="button primary">Рассчитать раскрой <span aria-hidden="true">↗</span></button>
+              <span id="progress" role="status"></span>
+            </div>
           </section>
         </fieldset>
-        <div id="errors" role="alert"></div>
-        <div class="actions">
-          <button type="submit" id="calculate" class="button primary">Рассчитать раскрой</button>
-          <button type="button" id="stop" class="button secondary" hidden>Остановить поиск</button>
-          <span id="progress" role="status"></span>
-        </div>
+        <button type="button" id="stop" class="button secondary" hidden>Остановить поиск</button>
       </form>
     </section>
     <section id="results" class="section" aria-labelledby="results-title">
@@ -155,6 +173,7 @@ $('#app').innerHTML = `
     </section>
   </main>
   <footer><div class="shell"><strong>КОНТУР</strong><span>Расчёт выполняется на твоём устройстве</span></div></footer>
+  <div class="cursor-snow" aria-hidden="true"></div>
   <dialog id="help-dialog" aria-labelledby="help-title">
     <div class="dialog-heading"><h2 id="help-title">Инструкция</h2><form method="dialog"><button class="dialog-close" aria-label="Закрыть инструкцию" autofocus>×</button></form></div>
     <section class="help-topics" aria-label="Темы инструкции">
@@ -183,7 +202,7 @@ $('#app').innerHTML = `
         <div>
           <p>Поставь флажок «Покраска», выбери материал, затем толщину покрытия. В таблице свай появится столбец «Длина окраски, мм». Пустая ячейка или 0 означает, что эту позицию красить не нужно.</p>
           <p>Для составной сваи укажи общую длину окрашиваемого участка. Площадь считается по наружному диаметру сваи и длине окраски как для цилиндра. Расход в килограммах определяется по таблице норм для материала, толщины и группы диаметра.</p>
-          <p>Нормы доступны для Ø57–114, Ø159–219, Ø273 и Ø325 мм и больше. В результате показаны площадь и расход на одну сваю, на позицию и на весь заказ.</p>
+          <p>Нормы доступны для ${PAINT_DIAMETER_RANGES} мм. В таблице Ø159 мм входит в две группы. Для него применяется группа III с большей нормой. В результате показаны площадь и расход на одну сваю, на позицию и на весь заказ.</p>
           <p>При включённой покраске расход дроби считается по норме ${fmtMeasure(SHOT_RATE)} кг/м² на полную наружную поверхность всех свай заказа, включая обе части составных свай.</p>
         </div>
       </details>
@@ -196,6 +215,10 @@ $('#app').innerHTML = `
         </div>
       </details>
       <details name="help-topic">
+        <summary>Сварка наконечников</summary>
+        <div><p>Длина шва на сваю равна половине длины реза наконечника. На метр шва расходуется ${fmtMeasure(WELDING_NORMS.wireKgPerMetre)} кг проволоки. На килограмм проволоки требуется ${fmtMeasure(WELDING_NORMS.gasLitresPerKg)} л сварочного газа. Расход считается на один наконечник каждой сваи и суммируется по заказу.</p></div>
+      </details>
+      <details name="help-topic">
         <summary>Расчёт и карта раскроя</summary>
         <div>
           <p>КОНТУР покажет число труб к закупке, процент использования материала и суммарный остаток. Одинаковые схемы объединяются. Пометка «× 20 труб» означает, что эту схему нужно повторить на 20 исходных трубах. На каждой схеме видны длины свай и остаток на одну трубу.</p>
@@ -205,7 +228,7 @@ $('#app').innerHTML = `
       </details>
       <details name="help-topic">
         <summary>Выгрузка PDF и Excel</summary>
-        <div><p>PDF удобно распечатать. В Excel есть исходный заказ, сводка, сгруппированные схемы и детали каждой трубы с координатами реза. Для составного заказа добавляется лист «Пластины» с точкой начала, шагом и количеством отрезков. Расход краски и дроби включён в раздел «Покраска» в PDF и на одноимённый лист в Excel. Трудоёмкость выгружается в PDF и на лист «Порезка» в Excel. Расчёт и выгрузка выполняются на твоём устройстве.</p></div>
+        <div><p>PDF удобно распечатать. В Excel есть исходный заказ, сводка, сгруппированные схемы и детали каждой трубы с координатами реза. Для составного заказа добавляется лист «Пластины» с точкой начала, шагом и количеством отрезков. Расход краски и дроби включён в раздел «Покраска» в PDF и на одноимённый лист в Excel. Трудоёмкость выгружается в PDF и на лист «Порезка» в Excel. Расход проволоки и газа доступен в PDF и на листе «Сводка». Расчёт и выгрузка выполняются на твоём устройстве.</p></div>
       </details>
     </section>
   </dialog>
@@ -266,6 +289,14 @@ function renumber() {
   updateTotal();
   refreshPlatePreview();
 }
+function updateDrawing() {
+  const dimension = name => {
+    const input = $(`[name=${name}]`);
+    return input.validity.valid && input.valueAsNumber > 0 ? fmt(input.valueAsNumber) : '—';
+  };
+  $('.length-callout b').textContent = dimension('stock') + ' мм';
+  $('.diameter-callout').textContent = 'Ø' + dimension('diameter');
+}
 function appendBlankRow() {
   $('#rows').insertAdjacentHTML('beforeend', row());
   renumber();
@@ -316,6 +347,7 @@ function errors(messages) {
 function invalidate() {
   if (!result) return;
   result = ordinaryResult = byLengthResult = undefined;
+  resultView = 'schemes';
   $('#result-label').textContent = '';
   $('#result').innerHTML = '<div class="empty">Исходные данные изменились. Пересчитай раскрой.</div>';
 }
@@ -386,12 +418,12 @@ function renderPlates(plan) {
     <p class="muted">Под пластины с промежутками отведено ${fmt(plates.reserved)} мм. Свободный остаток по длине — ${fmt(plates.remaining)} мм.</p>
   </section>`;
 }
-function renderConsumptionTotals({kg, area}, massLabel, areaLabel, norm) {
-  return `<div class="painting-totals">
-    <span>${massLabel}</span>
-    <strong>${fmtMeasure(kg)} кг</strong>
-    <small>${areaLabel} — ${fmtMeasure(area)} м²</small>
-    <p class="muted painting-meta">${norm}</p>
+function renderConsumptionTotals(label, amount, detail, norm) {
+  return `<div class="consumption-totals">
+    <span>${label}</span>
+    <strong>${amount}</strong>
+    <small>${detail}</small>
+    <p class="muted consumption-meta">${norm}</p>
   </div>`;
 }
 function renderConsumptionTable(positions, lengthLabel) {
@@ -410,10 +442,10 @@ function renderPainting(painting) {
   const {shot} = painting;
   return `<section class="panel material painting-summary" aria-labelledby="painting-result-title">
     <h3 id="painting-result-title">Покраска</h3>
-    <div class="painting-overview">
-      ${renderConsumptionTotals(painting, 'Краска на заказ', 'Площадь окраски',
+    <div class="consumption-overview">
+      ${renderConsumptionTotals('Краска на заказ', `${fmtMeasure(painting.kg)} кг`, `Площадь окраски — ${fmtMeasure(painting.area)} м²`,
         `${painting.name} · ${fmt(painting.thickness)} мкм · группа ${painting.group} · норма ${fmtMeasure(painting.rate)} кг/м²`)}
-      ${renderConsumptionTotals(shot, 'Дробь на заказ', 'Площадь очистки',
+      ${renderConsumptionTotals('Дробь на заказ', `${fmtMeasure(shot.kg)} кг`, `Площадь очистки — ${fmtMeasure(shot.area)} м²`,
         `Полная длина всех свай · норма ${fmtMeasure(shot.rate)} кг/м²`)}
     </div>
     <details class="consumption-details" open>
@@ -424,6 +456,19 @@ function renderPainting(painting) {
       <summary>Расход дроби по позициям</summary>
       ${renderConsumptionTable(shot.positions, 'Длина сваи')}
     </details>
+  </section>`;
+}
+function renderWelding(welding) {
+  if (!welding) return '';
+  return `<section class="panel material welding-summary" aria-labelledby="welding-result-title">
+    <h3 id="welding-result-title">Сварка наконечников</h3>
+    <p class="muted">Длина шва на сваю — ${fmtMeasure(welding.seamMetresPerPile)} м</p>
+    <div class="consumption-overview">
+      ${renderConsumptionTotals('Проволока на заказ', `${fmtMeasure(welding.wireKg)} кг`, `На сваю — ${fmtMeasure(welding.wireKgPerPile)} кг`,
+        `Норма ${fmtMeasure(WELDING_NORMS.wireKgPerMetre)} кг на метр шва`)}
+      ${renderConsumptionTotals('Сварочный газ на заказ', `${fmtMeasure(welding.gasLitres)} л`, `На сваю — ${fmtMeasure(welding.gasLitresPerPile)} л`,
+        `Норма ${fmtMeasure(WELDING_NORMS.gasLitresPerKg)} л на килограмм проволоки`)}
+    </div>
   </section>`;
 }
 function renderLabor(labor) {
@@ -492,15 +537,29 @@ function showResult(plan) {
       <div><span>В заказе</span><strong>${fmt(quantity)}</strong><small>свай в раскрое</small></div>
     </div>
     ${status}
-    ${renderPlates(plan)}
-    ${renderPainting(plan.painting)}
-    ${renderLabor(plan.labor)}
-    <div class="scheme-toolbar"><span>Уникальных схем: ${grouped.length}</span><div class="exports">
+    <div class="scheme-toolbar"><div class="result-switch" role="group" aria-label="Содержание карты">
+      <button type="button" data-view="schemes" aria-controls="cut-schemes">Схемы резки <span>${grouped.length}</span></button>
+      <button type="button" data-view="materials" aria-controls="cut-materials">Материалы и работы</button>
+    </div><div class="exports">
       <button type="button" class="button secondary" id="pdf">Скачать PDF</button>
       <button type="button" class="button secondary" id="excel">Скачать Excel</button>
     </div></div>
     <p id="export-error" role="alert"></p>
-    <div class="schemes">${grouped.map((bin, i) => renderScheme(bin, i, plan)).join('')}</div>`;
+    <div class="schemes" id="cut-schemes">${grouped.map((bin, i) => renderScheme(bin, i, plan)).join('')}</div>
+    <div id="cut-materials">
+      ${renderPlates(plan)}${renderPainting(plan.painting)}${renderLabor(plan.labor)}${renderWelding(plan.welding)}
+    </div>`;
+  const viewButtons = document.querySelectorAll('.result-switch button');
+  function selectView(view) {
+    resultView = view;
+    for (const button of viewButtons) {
+      const selected = button.dataset.view === view;
+      button.setAttribute('aria-pressed', String(selected));
+      document.getElementById(button.getAttribute('aria-controls')).hidden = !selected;
+    }
+  }
+  for (const button of viewButtons) button.onclick = () => selectView(button.dataset.view);
+  selectView(resultView);
   for (const choice of document.querySelectorAll('.plan-choice')) {
     choice.onclick = () => {
       if (choice.getAttribute('aria-pressed') === 'true') return;
@@ -567,6 +626,7 @@ function run(seconds = 30, previous) {
 }
 $('#order-form').onsubmit = event => { event.preventDefault(); run(); };
 $('#order-inputs').oninput = event => {
+  if (event.target.matches('[name=stock], [name=diameter]')) updateDrawing();
   if (event.target.matches('.row-length')) ensureBlankRow();
   if (event.target.id === 'paint-enabled') updatePaintingVisibility();
   if (event.target.id === 'paint-coating') updatePaintingThickness();
@@ -596,12 +656,7 @@ $('#rows').onkeydown = event => {
   nextLength.focus();
 };
 $('#stop').onclick = () => finish(incumbent && {...incumbent, reason: 'stopped'});
-$('#holiday-motion').onclick = ({currentTarget}) => {
-  const paused = $('#app').classList.toggle('holiday-paused');
-  const label = paused ? 'Включить новогоднюю анимацию' : 'Приостановить новогоднюю анимацию';
-  currentTarget.setAttribute('aria-label', label);
-  currentTarget.title = label;
-};
+setupHolidayMotion($('#app'));
 $('#help-open').onclick = () => $('#help-dialog').showModal();
 $('#paste-open').onclick = () => {
   $('#paste-text').value = '';
@@ -618,6 +673,7 @@ $('#example').onclick = () => {
   $('[name=stock]').value = EXAMPLE.stock;
   $('[name=diameter]').value = EXAMPLE.diameter;
   $('[name=tip-cut-length]').value = EXAMPLE.tipCutLength;
+  updateDrawing();
   for (const key of ['plate-length', 'plate-width', 'plate-count']) $(`[name=${key}]`).value = '';
   $('#plates-input').open = false;
   $('#paint-enabled').checked = false;
@@ -647,3 +703,4 @@ $('#rows').onclick = event => {
   pasteStatus();
 };
 setRows(EXAMPLE.rows);
+updateDrawing();
